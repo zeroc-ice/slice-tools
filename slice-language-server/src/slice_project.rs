@@ -1,6 +1,6 @@
 // Copyright (c) ZeroC, Inc.
 
-use crate::configuration::{compute_slice_options, ServerConfig, ProjectConfig};
+use crate::configuration::{compute_slice_options, ProjectConfig, ServerConfig};
 use crate::utils::sanitize_path;
 use slicec::ast::Ast;
 use slicec::compilation_state::CompilationState;
@@ -36,10 +36,7 @@ pub struct SliceProject {
 impl SliceProject {
     /// Parses a vector of `SliceProject` from a JSON array.
     pub fn parse_slice_projects(config_array: &[serde_json::Value]) -> Vec<Self> {
-        config_array
-            .iter()
-            .map(SliceProject::from_json)
-            .collect::<Vec<_>>()
+        config_array.iter().map(SliceProject::from_json).collect::<Vec<_>>()
     }
 
     /// Constructs a `SliceProject` from a JSON value.
@@ -48,14 +45,17 @@ impl SliceProject {
             slice_search_paths: parse_paths(value),
             include_built_in_slice_files: parse_include_built_in(value),
         };
-        Self { project_config, ..Self::default() }
+        Self {
+            project_config,
+            ..Self::default()
+        }
     }
 
     pub fn trigger_compilation(&mut self, server_config: &ServerConfig) -> Vec<AnnotatedDiagnostic> {
         // Re-compute the `slice_options` we're going to pass into the compiler, if necessary.
-        let slice_options = self.cached_slice_options.get_or_insert_with(|| {
-            compute_slice_options(server_config, &self.project_config)
-        });
+        let slice_options = self
+            .cached_slice_options
+            .get_or_insert_with(|| compute_slice_options(server_config, &self.project_config));
 
         // Perform the compilation.
         let compilation_state = slicec::compile_from_options(slice_options);
@@ -65,7 +65,10 @@ impl SliceProject {
         let CompilationState { ast, files, .. } = compilation_state;
 
         // Convert the stringified paths returned by `slicec` to actual PathBuf objects.
-        let files = files.into_iter().map(|f| (PathBuf::from(&f.relative_path), f)).collect();
+        let files = files
+            .into_iter()
+            .map(|f| (PathBuf::from(&f.relative_path), f))
+            .collect();
 
         // Store the data we got from compiling, then return the diagnostics so they can be published.
         self.compilation_data = CompilationData { ast, files };
@@ -90,8 +93,5 @@ fn parse_paths(value: &serde_json::Value) -> Vec<PathBuf> {
 
 /// Determines whether to include built-in types from a JSON value.
 fn parse_include_built_in(value: &serde_json::Value) -> bool {
-    value
-        .get("addWellKnownTypes")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
+    value.get("addWellKnownTypes").and_then(|v| v.as_bool()).unwrap_or(true)
 }

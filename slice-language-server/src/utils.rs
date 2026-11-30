@@ -47,14 +47,8 @@ pub fn sanitize_path(s: &str) -> String {
 
 /// Converts a [`slicec::slice_file::Span`] into a [`tower_lsp::lsp_types::Range`].
 pub fn span_to_range(span: Span) -> Range {
-    let start = Position::new(
-        (span.start.row - 1) as u32,
-        (span.start.col - 1) as u32,
-    );
-    let end = Position::new(
-        (span.end.row - 1) as u32,
-        (span.end.col - 1) as u32,
-    );
+    let start = Position::new((span.start.row - 1) as u32, (span.start.col - 1) as u32);
+    let end = Position::new((span.end.row - 1) as u32, (span.end.col - 1) as u32);
     Range::new(start, end)
 }
 

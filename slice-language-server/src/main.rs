@@ -49,23 +49,24 @@ impl SliceLanguageServer {
     /// This method only creates the server; no networking or further initialization is performed.
     pub fn new(client_handle: tower_lsp::Client) -> Self {
         let server_state = Mutex::new(ServerState::default());
-        Self { client_handle, server_state }
+        Self {
+            client_handle,
+            server_state,
+        }
     }
 
     fn capabilities() -> ServerCapabilities {
         let definition_provider = Some(OneOf::Left(true));
         let hover_provider = Some(HoverProviderCapability::Simple(true));
 
-        let text_document_sync = Some(TextDocumentSyncCapability::Options(
-            TextDocumentSyncOptions {
-                open_close: Some(true),
-                change: Some(TextDocumentSyncKind::FULL),
-                save: Some(TextDocumentSyncSaveOptions::SaveOptions(SaveOptions {
-                    include_text: Some(false),
-                })),
-                ..Default::default()
-            },
-        ));
+        let text_document_sync = Some(TextDocumentSyncCapability::Options(TextDocumentSyncOptions {
+            open_close: Some(true),
+            change: Some(TextDocumentSyncKind::FULL),
+            save: Some(TextDocumentSyncSaveOptions::SaveOptions(SaveOptions {
+                include_text: Some(false),
+            })),
+            ..Default::default()
+        }));
 
         let workspace = Some(WorkspaceServerCapabilities {
             workspace_folders: Some(WorkspaceFoldersServerCapabilities {
@@ -90,7 +91,10 @@ impl SliceLanguageServer {
             .await;
 
         let mut server_guard = self.server_state.lock().await;
-        let ServerState { slice_projects, server_config } = server_guard.deref_mut();
+        let ServerState {
+            slice_projects,
+            server_config,
+        } = server_guard.deref_mut();
 
         let mut publish_map = HashMap::new();
         let mut diagnostics = Vec::new();
@@ -110,7 +114,8 @@ impl SliceLanguageServer {
 
             // Update publish_map with files to be updated.
             publish_map.extend(
-                project.compilation_data
+                project
+                    .compilation_data
                     .files
                     .keys()
                     .filter_map(convert_slice_path_to_uri)
@@ -128,16 +133,11 @@ impl SliceLanguageServer {
 
         // Publish the diagnostics for each file.
         self.client_handle
-            .log_message(
-                MessageType::INFO,
-                "Publishing diagnostics for all projects.",
-            )
+            .log_message(MessageType::INFO, "Publishing diagnostics for all projects.")
             .await;
 
         for (uri, lsp_diagnostics) in publish_map {
-            self.client_handle
-                .publish_diagnostics(uri, lsp_diagnostics, None)
-                .await;
+            self.client_handle.publish_diagnostics(uri, lsp_diagnostics, None).await;
         }
     }
 
@@ -145,13 +145,13 @@ impl SliceLanguageServer {
     /// It does this for all projects.
     pub async fn compile_and_publish_diagnostics(&self) {
         let mut server_guard = self.server_state.lock().await;
-        let ServerState { slice_projects, server_config } = server_guard.deref_mut();
+        let ServerState {
+            slice_projects,
+            server_config,
+        } = server_guard.deref_mut();
 
         self.client_handle
-            .log_message(
-                MessageType::INFO,
-                "Publishing diagnostics for all projects.",
-            )
+            .log_message(MessageType::INFO, "Publishing diagnostics for all projects.")
             .await;
         for project in slice_projects.iter_mut() {
             // Trigger a compilation and get any diagnostics that were reported during it.
@@ -199,7 +199,7 @@ impl LanguageServer for SliceLanguageServer {
             let msg = format!("Failed to refresh workspace diagnostics:\n{err:?}");
             self.client_handle.log_message(MessageType::ERROR, msg).await;
         }
-        
+
         // Explicit scope to ensure the server state lock guard is dropped before we start compilation.
         {
             // Update the stored Slice projects from the data provided in the client notification.
