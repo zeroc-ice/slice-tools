@@ -6,12 +6,13 @@
 # format_code_in_doc_comments (https://github.com/rust-lang/rustfmt/issues/3348)
 # format_macro_matchers (https://github.com/rust-lang/rustfmt/issues/3354)
 # normalize_doc_attributes (https://github.com/rust-lang/rustfmt/issues/3351)
-# overflow_delimited_expression (https://github.com/rust-lang/rustfmt/issues/3370)
+# overflow_delimited_expr (https://github.com/rust-lang/rustfmt/issues/3370)
 # wrap_comments (https://github.com/rust-lang/rustfmt/issues/3347)
 unstable_features = true
 
 max_width = 120
 comment_width = 120
+struct_lit_width = 25
 single_line_let_else_max_width = 120
 
 format_code_in_doc_comments = true
@@ -22,7 +23,6 @@ merge_derives = true
 imports_granularity = "Module"
 
 wrap_comments = true
-normalize_comments = true
 normalize_doc_attributes = true
 
 overflow_delimited_expr = true

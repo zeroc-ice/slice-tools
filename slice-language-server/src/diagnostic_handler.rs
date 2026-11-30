@@ -122,10 +122,7 @@ mod tests {
         // Arrange
         let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Test.slice");
         let span = Span::new((3, 5).into(), (3, 23).into(), file);
-        let snippet = Snippet {
-            span,
-            text: String::new(),
-        };
+        let snippet = Snippet { span, text: String::new() };
         let diagnostics = vec![
             diagnostic(DiagnosticLevel::Warning, Some(snippet.clone())),
             diagnostic(DiagnosticLevel::Allowed, Some(snippet)),
