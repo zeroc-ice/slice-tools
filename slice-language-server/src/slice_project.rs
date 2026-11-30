@@ -12,8 +12,8 @@ use std::path::PathBuf;
 
 #[derive(Debug, Default)]
 pub struct CompilationData {
-    /// Owns the definitions that `files` references.
-    _ast: Ast,
+    #[expect(dead_code, reason = "owns the definitions that `files` references")]
+    ast: Ast,
     pub files: HashMap<PathBuf, SliceFile>,
 }
 
@@ -72,7 +72,7 @@ impl SliceProject {
             .collect();
 
         // Store the data we got from compiling, then return the diagnostics so they can be published.
-        self.compilation_data = CompilationData { _ast: ast, files };
+        self.compilation_data = CompilationData { ast, files };
         annotated_diagnostics
     }
 }
