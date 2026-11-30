@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check-language-server-format:
+  rustfmt:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -31,7 +31,7 @@ jobs:
       - name: Check formatting
         run: cargo +nightly fmt --check --manifest-path slice-language-server/Cargo.toml
 
-  check-language-server-lints:
+  clippy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
