@@ -72,7 +72,7 @@ jobs:
           components: clippy
 
       - name: Clippy
-        run: cargo clippy --manifest-path slice-language-server/Cargo.toml --locked --all-targets --target ${{ matrix.target }}
+        run: cargo clippy --manifest-path slice-language-server/Cargo.toml --release --locked --all-targets --target ${{ matrix.target }}
 
       - name: Build
         run: cargo build --manifest-path slice-language-server/Cargo.toml --release --locked --target ${{ matrix.target }}
