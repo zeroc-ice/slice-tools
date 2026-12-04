@@ -22,6 +22,10 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "vscode-languageclient"
         update-types: ["version-update:semver-major"]
+      # TypeScript 7 is the native port: it no longer ships the JavaScript compiler API that
+      # typescript-eslint is built on. Stay on 6.x until it supports it.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       npm:
         patterns: ["*"]

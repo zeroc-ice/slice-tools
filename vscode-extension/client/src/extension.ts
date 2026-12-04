@@ -10,7 +10,7 @@ import {
 } from "vscode-languageclient/node";
 
 // Create an output channel for the language server's trace information.
-const traceOutputChannel = window.createOutputChannel("Slice");
+const traceOutputChannel = window.createOutputChannel("Slice", { log: true });
 
 // The language client.
 let client: LanguageClient | undefined;
@@ -28,7 +28,7 @@ const createClient = (
   return new LanguageClient("slice", "Slice", serverOptions, clientOptions);
 };
 
-let restartLanguageServer = async (context: ExtensionContext) => {
+const restartLanguageServer = async (context: ExtensionContext) => {
   if (client) {
     await client.stop();
     client = undefined;
@@ -50,7 +50,7 @@ const handleConfigurationChanges = (context: ExtensionContext) => {
       );
 
       // Retrieve the 'slice.configurations' setting
-      const configurations = config.get<any[]>("configurations");
+      const configurations = config.get<unknown[]>("configurations");
 
       // Send the updated configuration to the language server
       if (client) {
@@ -67,10 +67,10 @@ const handleConfigurationChanges = (context: ExtensionContext) => {
       // Handle the enabling/disabling of the language server
       if (event.affectsConfiguration("slice.languageServer.enabled")) {
         if (enableLanguageServer && !client) {
-          logMessage("Enabling language server...");
+          traceOutputChannel.info("Enabling language server...");
           await restartLanguageServer(context);
         } else if (!enableLanguageServer && client) {
-          logMessage("Disabling language server...");
+          traceOutputChannel.info("Disabling language server...");
           await client.stop();
           client = undefined;
         }
@@ -84,22 +84,22 @@ const handleConfigurationChanges = (context: ExtensionContext) => {
  * @param {ExtensionContext} context - The extension context.
  */
 export async function activate(context: ExtensionContext) {
-  logMessage("Activating extension...");
+  traceOutputChannel.info("Activating extension...");
 
   handleConfigurationChanges(context);
 
   // Don't activate the extension if languageServer.enabled is false.
   const config = workspace.getConfiguration("slice");
-  const configuration_sets = config.get<any[]>("configurations");
+  const configuration_sets = config.get<unknown[]>("configurations");
   const enableLanguageServer = config.get<boolean>("languageServer.enabled");
   if (!enableLanguageServer) {
-    logMessage("Language server initially disabled.");
+    traceOutputChannel.info("Language server initially disabled.");
     return;
   }
 
   // Find and start the language server.
   try {
-    const targets = {
+    const targets: Partial<Record<NodeJS.Platform, string>> = {
       darwin: "apple-darwin",
       win32: "pc-windows-msvc",
       linux: "unknown-linux-gnu",
@@ -151,11 +151,11 @@ export async function activate(context: ExtensionContext) {
 
     // Create and start the language client.
     client = createClient(serverOptions, clientOptions);
-    logMessage("Language client created");
+    traceOutputChannel.info("Language client created");
 
     // Start the client.
     await client.start();
-    logMessage("Client started");
+    traceOutputChannel.info("Client started");
 
     // After the client is started, register the notification handler
     client.onNotification(
@@ -172,15 +172,14 @@ export async function activate(context: ExtensionContext) {
             window.showInformationMessage(params.message);
             break;
           default:
-            logMessage(
-              `Unknown notification type: ${params.message_type}`,
-              "Error"
+            traceOutputChannel.error(
+              `Unknown notification type: ${params.message_type}`
             );
         }
       }
     );
   } catch (error) {
-    logMessage(`Failed to start client: ${error}`, "Error");
+    traceOutputChannel.error(`Failed to start client: ${error}`);
     window.showErrorMessage(
       "Slice Language Server failed to start. See the trace for more information."
     );
@@ -195,15 +194,6 @@ export async function deactivate(): Promise<void> {
   if (client) {
     await client.stop();
   }
-}
-
-function logMessage(
-  message: string,
-  type: "Info" | "Error" | "Warning" = "Info"
-) {
-  const timestamp = new Date().toLocaleTimeString();
-  const formattedMessage = `[${type}  - ${timestamp}] ${message}`;
-  traceOutputChannel.appendLine(formattedMessage);
 }
 
 interface ShowNotificationParams {
