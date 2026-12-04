@@ -140,7 +140,6 @@ export async function activate(context: ExtensionContext) {
       synchronize: {
         fileEvents: workspace.createFileSystemWatcher("**/.clientrc"),
       },
-      traceOutputChannel,
       outputChannel: traceOutputChannel,
       revealOutputChannelOn: RevealOutputChannelOn.Never,
       initializationOptions: {
