@@ -23,7 +23,7 @@
                 {"include": "#type-alias"},
                 {"include": "#modifier-keywords"},
                 {"include": "#operation"},
-                {"include": "#type.identifier"}
+                {"include": "#type.reference"}
             ]
         },
 
@@ -36,7 +36,7 @@
         },
         "doc-comment.line": {
             "name": "comment.line.documentation.slice",
-            "begin": "\\/\\/\\/",
+            "begin": "\\/\\/\\/(?!\\/)",
             "end": "$",
             "beginCaptures": {
                 "0": {"name": "punctuation.definition.comment.line.documentation.begin.slice"}
@@ -121,7 +121,7 @@
         "documentation.link-tag": {
             "name": "meta.documentation.link.slice",
             "begin": "(@)link\\b",
-            "end": "(?=})",
+            "end": "(?=})|$",
             "beginCaptures": {
                 "0": {"name": "keyword.other.documentation.link.slice"},
                 "1": {"name": "punctuation.definition.annotation.documentation.slice"}
@@ -129,7 +129,7 @@
             "patterns": [
                 {
                     "begin": "(?:\\b|::)(?:\\w+(?:::)?)+\\b",
-                    "end": "(?=})",
+                    "end": "(?=})|$",
                     "beginCaptures": {
                         "0": {"patterns": [{"include": "#documentation.identifier"}]}
                     },
@@ -142,12 +142,12 @@
         },
         "documentation.inline-tags": {
             "begin": "{(?=\\s*@)",
-            "end": "}",
+            "end": "(})|$",
             "beginCaptures": {
                 "0": {"name": "punctuation.brace.open.documentation.slice"}
             },
             "endCaptures": {
-                "0": {"name": "punctuation.brace.close.documentation.slice"}
+                "1": {"name": "punctuation.brace.close.documentation.slice"}
             },
             "patterns": [
                 {"include": "#documentation.link-tag"},
@@ -161,7 +161,7 @@
                 {"include": "#documentation.inline-tags"},
                 {
                     "name": "text.slice",
-                    "match": "."
+                    "match": "[^{\\n]+|."
                 }
             ]
         },
@@ -209,7 +209,7 @@
                 {"include": "#preprocessor.else"},
                 {"include": "#preprocessor.endif"},
                 {"include": "#preprocessor.unknown"},
-                {"include": "#preprocessor.unknown"}
+                {"include": "#preprocessor.missing"}
             ]
         },
         "preprocessor.define": {
@@ -217,7 +217,7 @@
             "begin": "^\\s*((#)\\s*define)\\b",
             "end": "$",
             "beginCaptures": {
-                "1": {"name": "keyword.control.preprocessor.undef.slice"},
+                "1": {"name": "keyword.control.preprocessor.define.slice"},
                 "2": {"name": "punctuation.definition.preprocessor.slice"}
             },
             "patterns": [
@@ -303,6 +303,19 @@
                 {"include": "#error"}
             ]
         },
+        "preprocessor.missing": {
+            "name": "meta.preprocessor.missing.slice",
+            "begin": "^\\s*((#)(?!\\s*\\w))",
+            "end": "$",
+            "beginCaptures": {
+                "1": {"name": "invalid.illegal.slice"},
+                "2": {"name": "punctuation.definition.preprocessor.slice"}
+            },
+            "patterns": [
+                {"include": "#comment.line"},
+                {"include": "#error"}
+            ]
+        },
         "preprocessor.expression": {
             "patterns": [
                 {"include": "#comment.line"},
@@ -324,7 +337,7 @@
             "patterns": [
                 {
                     "name": "constant.other.symbol.preprocessor.slice",
-                    "match": "\\b[a-zA-Z_]\\w*\\b"
+                    "match": "\\b[a-zA-Z]\\w*\\b"
                 },
                 {"include": "#error"}
             ]
@@ -350,7 +363,7 @@
         "attribute.file": {
             "name": "meta.attribute.file.slice",
             "begin": "\\[\\[",
-            "end": "(\\]\\])|$",
+            "end": "(\\]\\])|(?=[{}])",
             "beginCaptures": {
                 "0": {"name": "punctuation.double-bracket.open.attribute.slice"}
             },
@@ -366,7 +379,7 @@
         "attribute.local": {
             "name": "meta.attribute.local.slice",
             "begin": "\\[",
-            "end": "(\\]|$)",
+            "end": "(\\])|(?=[{}])",
             "beginCaptures": {
                 "0": {"name": "punctuation.bracket.open.attribute.slice"}
             },
@@ -381,7 +394,7 @@
         },
         "attribute.directive": {
             "begin": "[\\w]+(?:(::)\\w+)*",
-            "end": "(?=\\])|$",
+            "end": "(?=[\\]{}])",
             "beginCaptures": {
                 "0": {"name": "entity.name.function.attribute.slice"},
                 "1": {"name": "punctuation.separator.double-colon.slice"}
@@ -391,7 +404,7 @@
                 {
                     "name": "meta.attribute.arguments.slice",
                     "begin": "\\(",
-                    "end": "(?=\\])|$",
+                    "end": "(?=[\\]{}])",
                     "beginCaptures": {
                         "0": {"name": "punctuation.parenthesis.open.attribute.slice"}
                     },
@@ -408,7 +421,7 @@
                         },
                         {
                             "begin": "\\)",
-                            "end": "(?=\\])|$",
+                            "end": "(?=[\\]{}])",
                             "beginCaptures": {
                                 "0": {"name": "punctuation.parenthesis.close.attribute.slice"}
                             },
@@ -436,7 +449,10 @@
                     "begin": "(?=\\b|\\\\)[\\\\\\w:]+(?<=\\b|\\W)",
                     "end": "$",
                     "beginCaptures": {
-                        "0": {"patterns": [{"include": "#storage.identifier"}]}
+                        "0": {
+                            "name": "entity.name.namespace.slice",
+                            "patterns": [{"include": "#scoped.identifier"}]
+                        }
                     },
                     "patterns": [
                         {"include": "#standard"}
@@ -458,10 +474,13 @@
             "patterns": [
                 {"include": "#standard"},
                 {
-                    "begin": "\\\\?\\b\\w+\\b",
+                    "begin": "[\\\\\\w]+",
                     "end": "(?=})",
                     "beginCaptures": {
-                        "0": {"patterns": [{"include": "#storage.identifier"}]}
+                        "0": {
+                            "name": "entity.name.type.struct.slice",
+                            "patterns": [{"include": "#definition.identifier"}]
+                        }
                     },
                     "patterns": [
                         {"include": "#standard"},
@@ -491,12 +510,12 @@
         },
         "field": {
             "name": "meta.field.slice",
-            "begin": "\\\\?\\w+",
+            "begin": "[\\\\\\w]+",
             "end": "(?=[,}\\)])|$",
             "beginCaptures": {
                 "0": {
                     "name": "entity.name.variable.slice",
-                    "patterns": [{"include": "#field.identifier"}]
+                    "patterns": [{"include": "#definition.identifier"}]
                 }
             },
             "patterns": [
@@ -509,7 +528,7 @@
                     },
                     "patterns": [
                         {"include": "#standard"},
-                        {"include": "#type.identifier"},
+                        {"include": "#type.reference"},
                         {"include": "#error"}
                     ]
                 },
@@ -530,10 +549,13 @@
             "patterns": [
                 {"include": "#standard"},
                 {
-                    "begin": "\\\\?\\b\\w+\\b",
+                    "begin": "[\\\\\\w]+",
                     "end": "(?=})",
                     "beginCaptures": {
-                        "0": {"patterns": [{"include": "#storage.identifier"}]}
+                        "0": {
+                            "name": "entity.name.type.enum.slice",
+                            "patterns": [{"include": "#definition.identifier"}]
+                        }
                     },
                     "patterns": [
                         {"include": "#standard"},
@@ -546,7 +568,7 @@
                             "patterns": [
                                 {"include": "#standard"},
                                 {"include": "#enumerator-container"},
-                                {"include": "#type.identifier"},
+                                {"include": "#type.reference"},
                                 {"include": "#error"}
                             ]
                         },
@@ -575,12 +597,12 @@
         },
         "enumerator": {
             "name": "meta.enumerator.slice",
-            "begin": "\\\\?\\w+",
+            "begin": "[\\\\\\w]+",
             "end": "(?=[,}])|$",
             "beginCaptures": {
                 "0": {
                     "name": "variable.other.constant.enum.slice",
-                    "patterns": [{"include": "#field.identifier"}]
+                    "patterns": [{"include": "#definition.identifier"}]
                 }
             },
             "patterns": [
@@ -642,10 +664,13 @@
             "patterns": [
                 {"include": "#standard"},
                 {
-                    "begin": "\\\\?\\b\\w+\\b",
+                    "begin": "[\\\\\\w]+",
                     "end": "(?=})",
                     "beginCaptures": {
-                        "0": {"patterns": [{"include": "#storage.identifier"}]}
+                        "0": {
+                            "name": "entity.name.type.interface.slice",
+                            "patterns": [{"include": "#definition.identifier"}]
+                        }
                     },
                     "patterns": [
                         {"include": "#standard"},
@@ -662,7 +687,7 @@
                                     "name": "punctuation.separator.comma.slice",
                                     "match": ","
                                 },
-                                {"include": "#type.identifier"},
+                                {"include": "#type.reference"},
                                 {"include": "#error"}
                             ]
                         },
@@ -720,11 +745,11 @@
                     ]
                 },
                 {
-                    "match": "\\\\?\\w+(?=\\s*\\()",
+                    "match": "[\\\\\\w]+(?=\\s*\\()",
                     "captures": {
                         "0": {
                             "name": "entity.name.function.slice",
-                            "patterns": [{"include": "#field.identifier"}]
+                            "patterns": [{"include": "#definition.identifier"}]
                         }
                     }
                 }
@@ -732,12 +757,12 @@
         },
         "parameter": {
             "name": "meta.parameter.slice",
-            "begin": "\\\\?\\w+",
+            "begin": "[\\\\\\w]+",
             "end": "(?=[,\\)])|$",
             "beginCaptures": {
                 "0": {
                     "name": "entity.name.variable.slice",
-                    "patterns": [{"include": "#field.identifier"}]
+                    "patterns": [{"include": "#definition.identifier"}]
                 }
             },
             "patterns": [
@@ -754,7 +779,7 @@
                             "name": "storage.modifier.stream.slice",
                             "match": "\\bstream\\b"
                         },
-                        {"include": "#type.identifier"},
+                        {"include": "#type.reference"},
                         {"include": "#error"}
                     ]
                 },
@@ -772,10 +797,13 @@
             "patterns": [
                 {"include": "#standard"},
                 {
-                    "begin": "\\\\?\\b\\w+\\b",
+                    "begin": "[\\\\\\w]+",
                     "end": "$",
                     "beginCaptures": {
-                        "0": {"patterns": [{"include": "#storage.identifier"}]}
+                        "0": {
+                            "name": "entity.name.type.custom.slice",
+                            "patterns": [{"include": "#definition.identifier"}]
+                        }
                     },
                     "patterns": [
                         {"include": "#standard"}
@@ -794,10 +822,13 @@
             "patterns": [
                 {"include": "#standard"},
                 {
-                    "begin": "\\\\?\\b\\w+\\b",
+                    "begin": "[\\\\\\w]+",
                     "end": "$",
                     "beginCaptures": {
-                        "0": {"patterns": [{"include": "#storage.identifier"}]}
+                        "0": {
+                            "name": "entity.name.type.alias.slice",
+                            "patterns": [{"include": "#definition.identifier"}]
+                        }
                     },
                     "patterns": [
                         {"include": "#standard"},
@@ -809,7 +840,7 @@
                             },
                             "patterns": [
                                 {"include": "#standard"},
-                                {"include": "#type.identifier"},
+                                {"include": "#type.reference"},
                                 {"include": "#error"}
                             ]
                         },
@@ -820,25 +851,10 @@
             ]
         },
 
-        "storage.identifier": {
+        "definition.identifier": {
             "patterns": [
                 {
-                    "name": "entity.name.class.slice",
-                    "match": "(?:\\b|(::)|(?=\\\\))(?:(\\\\?)([a-zA-Z_]\\w*)(::)?)+\\b",
-                    "captures": {
-                        "1": {"name": "punctuation.separator.double-colon.slice"},
-                        "2": {"name": "punctuation.definition.identifier.escape.slice"},
-                        "3": {"patterns": [{"include": "#reserved-identifiers"}]},
-                        "4": {"name": "punctuation.separator.double-colon.slice"}
-                    }
-                },
-                {"include": "#error"}
-            ]
-        },
-        "field.identifier": {
-            "patterns": [
-                {
-                    "match": "(\\\\?)\\b([a-zA-Z_]\\w*)\\b",
+                    "match": "(?<!\\w)(\\\\?)([a-zA-Z]\\w*)",
                     "captures": {
                         "1": {"name": "punctuation.definition.identifier.escape.slice"},
                         "2": {"patterns": [{"include": "#reserved-identifiers"}]}
@@ -847,7 +863,17 @@
                 {"include": "#error"}
             ]
         },
-        "type.identifier": {
+        "scoped.identifier": {
+            "patterns": [
+                {
+                    "name": "punctuation.separator.double-colon.slice",
+                    "match": "::(?=\\s*[\\\\\\w])"
+                },
+                {"include": "#definition.identifier"},
+                {"include": "#error"}
+            ]
+        },
+        "type.reference": {
             "patterns": [
                 {
                     "name": "meta.generic.parameters.slice",
@@ -867,7 +893,7 @@
                             "name": "punctuation.separator.comma.slice",
                             "match": ","
                         },
-                        {"include": "#type.identifier"},
+                        {"include": "#type.reference"},
                         {"include": "#error"}
                     ]
                 },
@@ -883,7 +909,13 @@
         "type-name": {
             "patterns": [
                 {"include": "#type-keywords"},
-                {"include": "#storage.identifier"}
+                {
+                    "name": "entity.name.type.slice",
+                    "match": "[\\\\\\w:]+",
+                    "captures": {
+                        "0": {"patterns": [{"include": "#scoped.identifier"}]}
+                    }
+                }
             ]
         },
         "type-keywords": {
