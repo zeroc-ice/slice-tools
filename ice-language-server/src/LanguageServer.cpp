@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cstdio>
 #include <fstream>
+#include <set>
 
 using namespace std;
 using namespace Slice;
@@ -447,6 +448,15 @@ LanguageServer::compile(const string& uri)
             MarkdownDocCommentFormatter formatter;
             parseAllDocComments(unit, formatter);
 
+            // A diagnostic names its file as the preprocessor did, which can be a relative path.
+            for (auto& diagnostic : diagnostics)
+            {
+                if (DefinitionContextPtr dc = unit->findDefinitionContext(diagnostic.span.filename))
+                {
+                    diagnostic.span.filename = dc->resolvedFilename();
+                }
+            }
+
             DefinitionCollector collector;
             unit->visit(&collector);
             document.definitions = std::move(collector.definitions);
@@ -461,37 +471,33 @@ LanguageServer::compile(const string& uri)
 
     // The parser reports the file it was given by its canonical path, which can differ from the editor's.
     string canonicalPath = fullPath(path);
-    map<string, JsonArray> byUri;
     for (const auto& diagnostic : diagnostics)
     {
         const string& diagnosticFile = diagnostic.span.filename;
         string file = diagnosticFile.empty() || diagnosticFile == canonicalPath ? path : diagnosticFile;
         string fileUri = file == path ? uri : pathToUri(file);
-        byUri[fileUri].emplace_back(JsonObject{
+        document.diagnostics[fileUri].emplace_back(JsonObject{
             {"range", range(file, diagnostic.span)},
             {"severity", lspSeverity(diagnostic.severity)},
             {"source", "slice"},
             {"message", diagnostic.message}});
     }
 
-    // Clear the files this document no longer reports diagnostics in, and always publish for the document itself.
-    for (const auto& previous : _documents[uri].diagnosedUris)
+    // Republish the files this document reported in before or reports in now, and always the document itself.
+    set<string> fileUris{uri};
+    for (const auto& [fileUri, _] : _documents[uri].diagnostics)
     {
-        byUri.try_emplace(previous);
+        fileUris.insert(fileUri);
     }
-    byUri.try_emplace(uri);
-    for (auto& [fileUri, fileDiagnostics] : byUri)
+    for (const auto& [fileUri, _] : document.diagnostics)
     {
-        if (!fileDiagnostics.empty())
-        {
-            document.diagnosedUris.insert(fileUri);
-        }
-        _send(JsonObject{
-            {"jsonrpc", "2.0"},
-            {"method", "textDocument/publishDiagnostics"},
-            {"params", JsonObject{{"uri", fileUri}, {"diagnostics", std::move(fileDiagnostics)}}}});
+        fileUris.insert(fileUri);
     }
     _documents[uri] = std::move(document);
+    for (const auto& fileUri : fileUris)
+    {
+        publishDiagnostics(fileUri);
+    }
 }
 
 void
@@ -502,14 +508,40 @@ LanguageServer::close(const string& uri)
     {
         return;
     }
-    for (const auto& fileUri : it->second.diagnosedUris)
-    {
-        _send(JsonObject{
-            {"jsonrpc", "2.0"},
-            {"method", "textDocument/publishDiagnostics"},
-            {"params", JsonObject{{"uri", fileUri}, {"diagnostics", JsonArray{}}}}});
-    }
+    map<string, JsonArray> diagnostics = std::move(it->second.diagnostics);
     _documents.erase(it);
+    for (const auto& [fileUri, _] : diagnostics)
+    {
+        publishDiagnostics(fileUri);
+    }
+}
+
+// Publishes the diagnostics every open document reports in the file @p uri. Documents that include the same file
+// report the same diagnostics in it, which are published once.
+void
+LanguageServer::publishDiagnostics(const string& uri)
+{
+    JsonArray diagnostics;
+    set<string> published;
+    for (const auto& [_, document] : _documents)
+    {
+        auto it = document.diagnostics.find(uri);
+        if (it == document.diagnostics.end())
+        {
+            continue;
+        }
+        for (const auto& diagnostic : it->second)
+        {
+            if (published.insert(diagnostic.serialize()).second)
+            {
+                diagnostics.push_back(diagnostic);
+            }
+        }
+    }
+    _send(JsonObject{
+        {"jsonrpc", "2.0"},
+        {"method", "textDocument/publishDiagnostics"},
+        {"params", JsonObject{{"uri", uri}, {"diagnostics", std::move(diagnostics)}}}});
 }
 
 const LanguageServer::Definition*

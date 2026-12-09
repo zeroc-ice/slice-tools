@@ -9,7 +9,6 @@
 #include <functional>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -46,8 +45,8 @@ namespace IceLanguageServer
         {
             std::vector<Definition> definitions;
 
-            /// The files this document reported diagnostics in, which must be cleared when it no longer does.
-            std::set<std::string> diagnosedUris;
+            /// The diagnostics from compiling this document, by the URI of the file they're in.
+            std::map<std::string, JsonArray> diagnostics;
         };
 
         JsonValue handleRequest(const std::string& method, const JsonValue& params);
@@ -55,6 +54,7 @@ namespace IceLanguageServer
 
         void compile(const std::string& uri);
         void close(const std::string& uri);
+        void publishDiagnostics(const std::string& uri);
         [[nodiscard]] const Definition* findDefinition(const JsonValue& params) const;
 
         std::function<void(const JsonValue&)> _send;
