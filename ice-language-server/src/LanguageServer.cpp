@@ -1,6 +1,7 @@
 // Copyright (c) ZeroC, Inc.
 
 #include "LanguageServer.h"
+#include "Ice/FileUtil.h"
 #include "Slice/DocCommentParser.h"
 #include "Slice/Preprocessor.h"
 #include "Slice/Util.h"
@@ -232,7 +233,7 @@ namespace
 
     optional<string> readLine(const string& path, int line)
     {
-        ifstream in{path};
+        ifstream in{IceInternal::streamFilename(path)};
         string text;
         for (int i = 0; i <= line; ++i)
         {

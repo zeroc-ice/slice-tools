@@ -17,9 +17,10 @@ The client gives the directories that `#include` searches in the `initialization
 
 ## Building
 
-Building `ice-language-server` requires CMake 3.24 or later, a C++20 compiler, and an Ice source tree where the Ice
-makefiles built the Slice compiler library, on Linux or macOS. [Building Ice for C++][building] lists the packages
-that build needs.
+Building `ice-language-server` requires CMake 3.24 or later, a C++20 compiler, and an Ice source tree with its Slice
+compiler library built. [Building Ice for C++][building] lists what the Ice build needs.
+
+On Linux and macOS:
 
 ```
 git clone https://github.com/zeroc-ice/ice
@@ -29,6 +30,18 @@ cmake --build ice-language-server/build
 ```
 
 The executable is `ice-language-server/build/ice-language-server`.
+
+On Windows, from a Visual Studio Developer Command Prompt:
+
+```
+git clone https://github.com/zeroc-ice/ice
+MSBuild /m ice\cpp\msbuild\ice.proj /t:NuGetRestore
+MSBuild /m ice\cpp\msbuild\ice.slnx /p:Configuration=Release /p:Platform=x64 /t:slice
+cmake -S ice-language-server -B ice-language-server\build -DICE_SOURCE_DIR=%CD%\ice
+cmake --build ice-language-server\build --config Release
+```
+
+The executable is `ice-language-server\build\Release\ice-language-server.exe`.
 
 ## License
 
