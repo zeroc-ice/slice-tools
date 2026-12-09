@@ -2,10 +2,12 @@
 
 #include "Json.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <stdexcept>
 
 using namespace std;
@@ -13,6 +15,10 @@ using namespace IceLanguageServer;
 
 namespace
 {
+    // LSP messages nest a few levels deep. The limit keeps the parser's recursion well within the 1 MiB stack of a
+    // Windows thread.
+    constexpr int MaxDepth = 100;
+
     // A recursive-descent parser for RFC 8259 JSON.
     class Parser
     {
@@ -41,9 +47,16 @@ namespace
             switch (_text[_pos])
             {
                 case '{':
-                    return parseObject();
                 case '[':
-                    return parseArray();
+                {
+                    if (++_depth > MaxDepth)
+                    {
+                        fail("nested too deeply");
+                    }
+                    JsonValue value = _text[_pos] == '{' ? parseObject() : parseArray();
+                    _depth--;
+                    return value;
+                }
                 case '"':
                     return parseString();
                 case 't':
@@ -172,6 +185,10 @@ namespace
         uint32_t parseCodePoint()
         {
             uint32_t codePoint = parseHex4();
+            if (codePoint >= 0xDC00 && codePoint <= 0xDFFF)
+            {
+                fail("unpaired surrogate");
+            }
             if (codePoint >= 0xD800 && codePoint <= 0xDBFF)
             {
                 if (_text.substr(_pos, 2) != "\\u")
@@ -261,6 +278,11 @@ namespace
             {
                 fail("invalid value");
             }
+            // strtod returns infinity for a number too large for a double, and JSON has no representation for it.
+            if (!isfinite(value))
+            {
+                fail("number out of range");
+            }
             return value;
         }
 
@@ -298,13 +320,75 @@ namespace
 
         string_view _text;
         size_t _pos{0};
+        int _depth{0};
     };
 
+    // Returns the length of the well-formed UTF-8 sequence at the start of @p s, or 0 if it doesn't start with one.
+    // The byte ranges are those of the Unicode Standard, table 3-7.
+    size_t utf8SequenceLength(string_view s)
+    {
+        auto byte = [s](size_t i) { return static_cast<unsigned char>(i < s.size() ? s[i] : '\0'); };
+        auto between = [](unsigned char b, unsigned char low, unsigned char high) { return b >= low && b <= high; };
+        unsigned char b0 = byte(0);
+        bool continuation2 = between(byte(2), 0x80, 0xBF);
+        bool continuation3 = between(byte(3), 0x80, 0xBF);
+        if (b0 <= 0x7F)
+        {
+            return 1;
+        }
+        if (between(b0, 0xC2, 0xDF))
+        {
+            return between(byte(1), 0x80, 0xBF) ? 2 : 0;
+        }
+        if (b0 == 0xE0)
+        {
+            return between(byte(1), 0xA0, 0xBF) && continuation2 ? 3 : 0;
+        }
+        if (between(b0, 0xE1, 0xEC) || between(b0, 0xEE, 0xEF))
+        {
+            return between(byte(1), 0x80, 0xBF) && continuation2 ? 3 : 0;
+        }
+        if (b0 == 0xED)
+        {
+            return between(byte(1), 0x80, 0x9F) && continuation2 ? 3 : 0;
+        }
+        if (b0 == 0xF0)
+        {
+            return between(byte(1), 0x90, 0xBF) && continuation2 && continuation3 ? 4 : 0;
+        }
+        if (between(b0, 0xF1, 0xF3))
+        {
+            return between(byte(1), 0x80, 0xBF) && continuation2 && continuation3 ? 4 : 0;
+        }
+        if (b0 == 0xF4)
+        {
+            return between(byte(1), 0x80, 0x8F) && continuation2 && continuation3 ? 4 : 0;
+        }
+        return 0;
+    }
+
+    // JSON text must be UTF-8, so each byte that isn't part of a well-formed UTF-8 sequence, as in an .ice file saved
+    // as Latin-1, is written as U+FFFD REPLACEMENT CHARACTER.
     void serializeString(string& out, string_view s)
     {
         out += '"';
-        for (char c : s)
+        for (size_t i = 0; i < s.size(); ++i)
         {
+            char c = s[i];
+            if (static_cast<unsigned char>(c) >= 0x80)
+            {
+                size_t length = utf8SequenceLength(s.substr(i));
+                if (length == 0)
+                {
+                    out += "\\uFFFD";
+                }
+                else
+                {
+                    out += s.substr(i, length);
+                    i += length - 1;
+                }
+                continue;
+            }
             switch (c)
             {
                 case '"':
@@ -439,7 +523,14 @@ int
 JsonValue::asInt() const
 {
     const auto* d = get_if<double>(&_value);
-    return d ? static_cast<int>(*d) : 0;
+    if (!d)
+    {
+        return 0;
+    }
+    // The parser rejects non-finite numbers, so the clamped value converts to int.
+    constexpr auto lowest = static_cast<double>(numeric_limits<int>::min());
+    constexpr auto highest = static_cast<double>(numeric_limits<int>::max());
+    return static_cast<int>(clamp(*d, lowest, highest));
 }
 
 const JsonArray&

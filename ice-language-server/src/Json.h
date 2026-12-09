@@ -43,7 +43,7 @@ namespace IceLanguageServer
         /// Returns the string, or an empty string if this isn't a string.
         [[nodiscard]] const std::string& asString() const;
 
-        /// Returns the number truncated to an int, or 0 if this isn't a number.
+        /// Returns the number truncated to an int and clamped to the range of int, or 0 if this isn't a number.
         [[nodiscard]] int asInt() const;
 
         /// Returns the elements, or an empty array if this isn't an array.
