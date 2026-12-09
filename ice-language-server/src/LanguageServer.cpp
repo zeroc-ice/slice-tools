@@ -1,0 +1,544 @@
+// Copyright (c) ZeroC, Inc.
+
+#include "LanguageServer.h"
+#include "Slice/DocCommentParser.h"
+#include "Slice/Preprocessor.h"
+#include "Slice/Util.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <fstream>
+
+using namespace std;
+using namespace Slice;
+using namespace IceLanguageServer;
+
+namespace
+{
+    // JSON-RPC and LSP error codes.
+    constexpr int MethodNotFound = -32601;
+    constexpr int InvalidRequest = -32600;
+
+    // A request failure, sent to the client as the response's error.
+    struct ResponseError
+    {
+        int code;
+        string message;
+    };
+
+    // The LSP TextDocumentSyncKind value for a server that doesn't track changes.
+    constexpr int SyncNone = 0;
+
+    // Returns the LSP DiagnosticSeverity value of @p severity.
+    int lspSeverity(Diagnostic::Severity severity)
+    {
+        switch (severity)
+        {
+            case Diagnostic::Severity::Error:
+                return 1;
+            case Diagnostic::Severity::Warning:
+                return 2;
+        }
+        return 1; // Unreachable, for compilers that don't see that the switch names every severity.
+    }
+
+    // Formats doc comments as Markdown, the format editors render in hovers.
+    class MarkdownDocCommentFormatter final : public DocCommentFormatter
+    {
+        string formatLink(const string& rawLink, const ContainedPtr&, const SyntaxTreeBasePtr&) final
+        {
+            return formatCode(rawLink);
+        }
+    };
+
+    string joinLines(const StringList& lines)
+    {
+        string result;
+        for (const auto& line : lines)
+        {
+            if (!result.empty())
+            {
+                result += '\n';
+            }
+            result += line;
+        }
+        return result;
+    }
+
+    string renderHover(const ContainedPtr& contained)
+    {
+        string hover = "```ice\n" + contained->kindOf() + ' ' + contained->scoped() + "\n```\n";
+        const auto& doc = contained->docComment();
+        if (!doc)
+        {
+            return hover;
+        }
+        if (doc->isDeprecated())
+        {
+            hover += "\n**Deprecated** " + joinLines(doc->deprecated()) + '\n';
+        }
+        if (!doc->overview().empty())
+        {
+            hover += '\n' + joinLines(doc->overview()) + '\n';
+        }
+        for (const auto& [name, description] : doc->parameters())
+        {
+            hover += "\n*@param* `" + name + "` — " + joinLines(description);
+        }
+        if (!doc->returns().empty())
+        {
+            hover += "\n\n*@return* — " + joinLines(doc->returns());
+        }
+        for (const auto& [name, description] : doc->exceptions())
+        {
+            hover += "\n\n*@throws* `" + name + "` — " + joinLines(description);
+        }
+        if (!doc->remarks().empty())
+        {
+            hover += "\n\n" + joinLines(doc->remarks());
+        }
+        for (const auto& link : doc->seeAlso())
+        {
+            hover += "\n\n*@see* " + link;
+        }
+        return hover;
+    }
+
+    // Collects every named definition, including those in included files. Forward declarations are skipped: they
+    // don't define anything a reader can navigate to.
+    class DefinitionCollector final : public ParserVisitor
+    {
+    public:
+        bool visitModuleStart(const ModulePtr& p) final { return add(p); }
+        bool visitClassDefStart(const ClassDefPtr& p) final { return add(p); }
+        bool visitInterfaceDefStart(const InterfaceDefPtr& p) final { return add(p); }
+        bool visitExceptionStart(const ExceptionPtr& p) final { return add(p); }
+        bool visitStructStart(const StructPtr& p) final { return add(p); }
+        void visitDataMember(const DataMemberPtr& p) final { add(p); }
+        void visitSequence(const SequencePtr& p) final { add(p); }
+        void visitDictionary(const DictionaryPtr& p) final { add(p); }
+        void visitConst(const ConstPtr& p) final { add(p); }
+
+        void visitOperation(const OperationPtr& p) final
+        {
+            add(p);
+            // Operations don't visit their parameters.
+            for (const auto& parameter : p->parameters())
+            {
+                add(parameter);
+            }
+        }
+
+        void visitEnum(const EnumPtr& p) final
+        {
+            add(p);
+            // Enums don't visit their enumerators.
+            for (const auto& enumerator : p->enumerators())
+            {
+                add(enumerator);
+            }
+        }
+
+        [[nodiscard]] bool shouldVisitIncludedDefinitions() const final { return true; }
+
+        vector<LanguageServer::Definition> definitions;
+
+    private:
+        bool add(const ContainedPtr& p)
+        {
+            SourceSpan span = p->span();
+            // The span names the file as the preprocessor did, which can be a relative path.
+            span.filename = p->definitionContext()->resolvedFilename();
+            definitions.push_back({p->scoped(), std::move(span), renderHover(p)});
+            return true;
+        }
+    };
+
+    int hexValue(char c)
+    {
+        if (c >= '0' && c <= '9')
+        {
+            return c - '0';
+        }
+        if (c >= 'a' && c <= 'f')
+        {
+            return c - 'a' + 10;
+        }
+        if (c >= 'A' && c <= 'F')
+        {
+            return c - 'A' + 10;
+        }
+        return -1;
+    }
+
+    // Converts a 'file' URI to a path, such as 'file:///c%3A/a.ice' to 'c:/a.ice'.
+    string uriToPath(string_view uri)
+    {
+        constexpr string_view scheme = "file://";
+        if (uri.starts_with(scheme))
+        {
+            uri.remove_prefix(scheme.size());
+        }
+
+        string path;
+        for (size_t i = 0; i < uri.size(); ++i)
+        {
+            if (uri[i] == '%' && i + 2 < uri.size() && hexValue(uri[i + 1]) >= 0 && hexValue(uri[i + 2]) >= 0)
+            {
+                path += static_cast<char>(hexValue(uri[i + 1]) * 16 + hexValue(uri[i + 2]));
+                i += 2;
+            }
+            else
+            {
+                path += uri[i];
+            }
+        }
+
+        // A Windows path keeps its drive letter but loses the slash before it.
+        if (path.size() >= 3 && path[0] == '/' && isalpha(static_cast<unsigned char>(path[1])) && path[2] == ':')
+        {
+            path.erase(0, 1);
+        }
+        return path;
+    }
+
+    string pathToUri(string_view path)
+    {
+        string uri = "file://";
+        if (!path.starts_with('/'))
+        {
+            uri += '/';
+        }
+        for (char c : path)
+        {
+            if (c == '\\')
+            {
+                c = '/';
+            }
+            if (isalnum(static_cast<unsigned char>(c)) || string_view{"-._~/"}.find(c) != string_view::npos)
+            {
+                uri += c;
+            }
+            else
+            {
+                char escape[4];
+                snprintf(escape, sizeof(escape), "%%%02X", static_cast<unsigned char>(c));
+                uri += escape;
+            }
+        }
+        return uri;
+    }
+
+    optional<string> readLine(const string& path, int line)
+    {
+        ifstream in{path};
+        string text;
+        for (int i = 0; i <= line; ++i)
+        {
+            if (!getline(in, text))
+            {
+                return nullopt;
+            }
+        }
+        if (!text.empty() && text.back() == '\r')
+        {
+            text.pop_back();
+        }
+        return text;
+    }
+
+    // LSP positions count UTF-16 code units; UTF-8 continuation bytes count as nothing, 4-byte sequences as two.
+    int utf16Length(string_view text)
+    {
+        int length = 0;
+        for (char c : text)
+        {
+            auto byte = static_cast<unsigned char>(c);
+            if ((byte & 0xC0) != 0x80)
+            {
+                length += byte >= 0xF0 ? 2 : 1;
+            }
+        }
+        return length;
+    }
+
+    size_t utf16ToByteOffset(string_view text, int character)
+    {
+        size_t offset = 0;
+        while (offset < text.size() && character > 0)
+        {
+            character -= utf16Length(text.substr(offset, 1));
+            offset++;
+            while (offset < text.size() && (static_cast<unsigned char>(text[offset]) & 0xC0) == 0x80)
+            {
+                offset++;
+            }
+        }
+        return offset;
+    }
+
+    JsonObject position(int line, int character) { return {{"line", line}, {"character", character}}; }
+
+    // Returns the range of @p path that @p span covers. An empty span, such as the span of a preprocessor diagnostic,
+    // covers the text of its line, and a span with no line covers the text of the first line.
+    JsonObject range(const string& path, const SourceSpan& span)
+    {
+        int firstLine = max(span.firstLine - 1, 0);
+        string firstText = readLine(path, firstLine).value_or("");
+        if (span.firstLine == span.lastLine && span.firstColumn == span.lastColumn)
+        {
+            size_t start = firstText.find_first_not_of(" \t");
+            int startCharacter = start == string::npos ? 0 : static_cast<int>(start);
+            return {
+                {"start", position(firstLine, startCharacter)},
+                {"end", position(firstLine, utf16Length(firstText))}};
+        }
+
+        int lastLine = span.lastLine - 1;
+        string lastText = lastLine == firstLine ? firstText : readLine(path, lastLine).value_or("");
+        auto character = [](string_view text, int column)
+        { return utf16Length(text.substr(0, static_cast<size_t>(column))); };
+        return {
+            {"start", position(firstLine, character(firstText, span.firstColumn))},
+            {"end", position(lastLine, character(lastText, span.lastColumn))}};
+    }
+
+    // Returns the possibly scoped identifier, such as 'Ice::Identity', around @p character.
+    string identifierAt(string_view line, int character)
+    {
+        auto isIdentifierChar = [](char c) { return isalnum(static_cast<unsigned char>(c)) || c == '_' || c == ':'; };
+        size_t offset = utf16ToByteOffset(line, character);
+        size_t start = offset;
+        while (start > 0 && isIdentifierChar(line[start - 1]))
+        {
+            start--;
+        }
+        size_t end = offset;
+        while (end < line.size() && isIdentifierChar(line[end]))
+        {
+            end++;
+        }
+        string_view identifier = line.substr(start, end - start);
+        while (identifier.ends_with(':'))
+        {
+            identifier.remove_suffix(1);
+        }
+        return string{identifier};
+    }
+
+}
+
+LanguageServer::LanguageServer(function<void(const JsonValue&)> send) : _send(std::move(send)) {}
+
+void
+LanguageServer::handle(const JsonValue& message)
+{
+    const string& method = message["method"].asString();
+    const JsonValue& id = message["id"];
+    if (id.isNull())
+    {
+        handleNotification(method, message["params"]);
+        return;
+    }
+
+    JsonObject response{{"jsonrpc", "2.0"}, {"id", id}};
+    if (_shutdown)
+    {
+        response["error"] = JsonObject{{"code", InvalidRequest}, {"message", "the server is shutting down"}};
+    }
+    else
+    {
+        try
+        {
+            response["result"] = handleRequest(method, message["params"]);
+        }
+        catch (const ResponseError& error)
+        {
+            response["error"] = JsonObject{{"code", error.code}, {"message", error.message}};
+        }
+    }
+    _send(response);
+}
+
+JsonValue
+LanguageServer::handleRequest(const string& method, const JsonValue& params)
+{
+    if (method == "initialize")
+    {
+        for (const auto& directory : params["initializationOptions"]["includeDirectories"].asArray())
+        {
+            _includeDirectories.push_back(directory.asString());
+        }
+        JsonObject sync{{"openClose", true}, {"change", SyncNone}, {"save", true}};
+        JsonObject capabilities{{"textDocumentSync", sync}, {"hoverProvider", true}, {"definitionProvider", true}};
+        JsonObject serverInfo{{"name", "ice-language-server"}, {"version", ICE_LANGUAGE_SERVER_VERSION}};
+        return JsonObject{{"capabilities", capabilities}, {"serverInfo", serverInfo}};
+    }
+    if (method == "shutdown")
+    {
+        _shutdown = true;
+        return nullptr;
+    }
+    if (method == "textDocument/hover")
+    {
+        const Definition* definition = findDefinition(params);
+        if (!definition)
+        {
+            return nullptr;
+        }
+        return JsonObject{{"contents", JsonObject{{"kind", "markdown"}, {"value", definition->hover}}}};
+    }
+    if (method == "textDocument/definition")
+    {
+        const Definition* definition = findDefinition(params);
+        if (!definition)
+        {
+            return nullptr;
+        }
+        const string& file = definition->span.filename;
+        return JsonObject{{"uri", pathToUri(file)}, {"range", range(file, definition->span)}};
+    }
+    throw ResponseError{MethodNotFound, "unsupported method '" + method + "'"};
+}
+
+void
+LanguageServer::handleNotification(const string& method, const JsonValue& params)
+{
+    const string& uri = params["textDocument"]["uri"].asString();
+    if (method == "exit")
+    {
+        _exitCode = _shutdown ? 0 : 1;
+    }
+    else if (method == "textDocument/didOpen" || method == "textDocument/didSave")
+    {
+        compile(uri);
+    }
+    else if (method == "textDocument/didClose")
+    {
+        close(uri);
+    }
+    // Other notifications, such as 'initialized' and '$/cancelRequest', need no action.
+}
+
+void
+LanguageServer::compile(const string& uri)
+{
+    string path = uriToPath(uri);
+
+    vector<Diagnostic> diagnostics;
+    setDiagnosticHandler([&diagnostics](const Diagnostic& diagnostic) { diagnostics.push_back(diagnostic); });
+
+    Document document;
+    try
+    {
+        vector<string> args;
+        for (const auto& directory : _includeDirectories)
+        {
+            args.push_back("-I" + Preprocessor::normalizeIncludePath(directory));
+        }
+        Preprocessor preprocessor{path, args};
+        FILE* preprocessed = preprocessor.preprocess("-D__ICE_LANGUAGE_SERVER__");
+        if (preprocessed)
+        {
+            UnitPtr unit = Unit::createUnit("");
+            unit->parse(path, preprocessed, false);
+            MarkdownDocCommentFormatter formatter;
+            parseAllDocComments(unit, formatter);
+
+            DefinitionCollector collector;
+            unit->visit(&collector);
+            document.definitions = std::move(collector.definitions);
+            unit->destroy();
+        }
+    }
+    catch (const exception& ex)
+    {
+        diagnostics.push_back({Diagnostic::Severity::Error, SourceSpan{path}, ex.what(), {}});
+    }
+    setDiagnosticHandler(nullptr);
+
+    // The parser reports the file it was given by its canonical path, which can differ from the editor's.
+    string canonicalPath = fullPath(path);
+    map<string, JsonArray> byUri;
+    for (const auto& diagnostic : diagnostics)
+    {
+        const string& diagnosticFile = diagnostic.span.filename;
+        string file = diagnosticFile.empty() || diagnosticFile == canonicalPath ? path : diagnosticFile;
+        string fileUri = file == path ? uri : pathToUri(file);
+        byUri[fileUri].emplace_back(JsonObject{
+            {"range", range(file, diagnostic.span)},
+            {"severity", lspSeverity(diagnostic.severity)},
+            {"source", "slice"},
+            {"message", diagnostic.message}});
+    }
+
+    // Clear the files this document no longer reports diagnostics in, and always publish for the document itself.
+    for (const auto& previous : _documents[uri].diagnosedUris)
+    {
+        byUri.try_emplace(previous);
+    }
+    byUri.try_emplace(uri);
+    for (auto& [fileUri, fileDiagnostics] : byUri)
+    {
+        if (!fileDiagnostics.empty())
+        {
+            document.diagnosedUris.insert(fileUri);
+        }
+        _send(JsonObject{
+            {"jsonrpc", "2.0"},
+            {"method", "textDocument/publishDiagnostics"},
+            {"params", JsonObject{{"uri", fileUri}, {"diagnostics", std::move(fileDiagnostics)}}}});
+    }
+    _documents[uri] = std::move(document);
+}
+
+void
+LanguageServer::close(const string& uri)
+{
+    auto it = _documents.find(uri);
+    if (it == _documents.end())
+    {
+        return;
+    }
+    for (const auto& fileUri : it->second.diagnosedUris)
+    {
+        _send(JsonObject{
+            {"jsonrpc", "2.0"},
+            {"method", "textDocument/publishDiagnostics"},
+            {"params", JsonObject{{"uri", fileUri}, {"diagnostics", JsonArray{}}}}});
+    }
+    _documents.erase(it);
+}
+
+const LanguageServer::Definition*
+LanguageServer::findDefinition(const JsonValue& params) const
+{
+    const string& uri = params["textDocument"]["uri"].asString();
+    auto document = _documents.find(uri);
+    if (document == _documents.end())
+    {
+        return nullptr;
+    }
+
+    const JsonValue& pos = params["position"];
+    optional<string> line = readLine(uriToPath(uri), pos["line"].asInt());
+    string identifier = line ? identifierAt(*line, pos["character"].asInt()) : "";
+    if (identifier.empty() || identifier == "::")
+    {
+        return nullptr;
+    }
+
+    // A scoped identifier such as '::Ice::Identity' matches exactly; otherwise match on the trailing scopes, so that
+    // 'Identity' and 'Ice::Identity' both find '::Ice::Identity'.
+    bool absolute = identifier.starts_with("::");
+    string suffix = absolute ? identifier : "::" + identifier;
+    for (const auto& definition : document->second.definitions)
+    {
+        if (absolute ? definition.scoped == identifier : definition.scoped.ends_with(suffix))
+        {
+            return &definition;
+        }
+    }
+    return nullptr;
+}

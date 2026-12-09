@@ -1,0 +1,68 @@
+// Copyright (c) ZeroC, Inc.
+
+#ifndef ICE_LANGUAGE_SERVER_LANGUAGE_SERVER_H
+#define ICE_LANGUAGE_SERVER_LANGUAGE_SERVER_H
+
+#include "Json.h"
+#include "Slice/Parser.h"
+
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace IceLanguageServer
+{
+    /// Answers Language Server Protocol messages about .ice files, by compiling each open file with the Slice parser
+    /// when it is opened or saved. The parser reads files from disk, so unsaved changes are not seen.
+    class LanguageServer final
+    {
+    public:
+        /// @param send Sends a message to the client.
+        explicit LanguageServer(std::function<void(const JsonValue&)> send);
+
+        /// Handles a request or notification from the client.
+        void handle(const JsonValue& message);
+
+        /// Returns the exit code once the client has sent the 'exit' notification.
+        [[nodiscard]] std::optional<int> exitCode() const { return _exitCode; }
+
+        /// A definition the client can hover over or navigate to.
+        struct Definition
+        {
+            std::string scoped;
+
+            /// The span of the definition's name, in a file named by its absolute path.
+            Slice::SourceSpan span;
+
+            /// The Markdown shown when hovering over a reference to this definition.
+            std::string hover;
+        };
+
+    private:
+        struct Document
+        {
+            std::vector<Definition> definitions;
+
+            /// The files this document reported diagnostics in, which must be cleared when it no longer does.
+            std::set<std::string> diagnosedUris;
+        };
+
+        JsonValue handleRequest(const std::string& method, const JsonValue& params);
+        void handleNotification(const std::string& method, const JsonValue& params);
+
+        void compile(const std::string& uri);
+        void close(const std::string& uri);
+        [[nodiscard]] const Definition* findDefinition(const JsonValue& params) const;
+
+        std::function<void(const JsonValue&)> _send;
+        std::vector<std::string> _includeDirectories;
+        std::map<std::string, Document> _documents;
+        bool _shutdown{false};
+        std::optional<int> _exitCode;
+    };
+}
+
+#endif
