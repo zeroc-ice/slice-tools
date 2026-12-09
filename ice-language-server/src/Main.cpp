@@ -2,9 +2,11 @@
 
 #include "LanguageServer.h"
 
+#include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -19,29 +21,77 @@ using namespace IceLanguageServer;
 
 namespace
 {
-    // Reads one 'Content-Length: <n>\r\n\r\n<n bytes>' message from standard input, or nullopt at end of input.
+    // Reads a header line, including its "\r\n", or nullopt at end of input.
+    optional<string> readHeader()
+    {
+        string header;
+        int c;
+        while ((c = fgetc(stdin)) != EOF)
+        {
+            header += static_cast<char>(c);
+            if (header.ends_with("\r\n"))
+            {
+                return header;
+            }
+        }
+        return nullopt;
+    }
+
+    // Returns the value of a 'Content-Length: <n>\r\n' header, or nullopt if @p header isn't one. The header name is
+    // case-insensitive, as in HTTP.
+    optional<size_t> contentLength(string_view header)
+    {
+        constexpr string_view name = "content-length:";
+        auto sameLetter = [](char a, char b) { return a == tolower(static_cast<unsigned char>(b)); };
+        if (header.size() < name.size() || !equal(name.begin(), name.end(), header.begin(), sameLetter))
+        {
+            return nullopt;
+        }
+        string_view value = header.substr(name.size(), header.size() - name.size() - 2);
+        value.remove_prefix(min(value.find_first_not_of(' '), value.size()));
+        size_t length;
+        auto [end, error] = from_chars(value.data(), value.data() + value.size(), length);
+        if (error != errc{} || end != value.data() + value.size())
+        {
+            return nullopt;
+        }
+        return length;
+    }
+
+    // Reads one 'Content-Length: <n>\r\n\r\n<n bytes>' message from standard input. Returns nullopt at end of input,
+    // or when a message has no valid Content-Length header, after which the input can't be split into messages.
     optional<string> readMessage()
     {
-        size_t contentLength = 0;
-        char header[256];
-        while (fgets(header, sizeof(header), stdin))
+        optional<size_t> length;
+        while (optional<string> header = readHeader())
         {
-            if (strcmp(header, "\r\n") == 0)
+            if (*header != "\r\n")
             {
-                string content(contentLength, '\0');
-                if (fread(content.data(), 1, contentLength, stdin) != contentLength)
+                // Other headers, such as Content-Type, need no action.
+                if (optional<size_t> value = contentLength(*header))
+                {
+                    length = value;
+                }
+                continue;
+            }
+            if (!length)
+            {
+                return nullopt;
+            }
+
+            // The content is read as it arrives, so a length larger than the input doesn't allocate it all up front.
+            string content;
+            char buffer[4096];
+            while (content.size() < *length)
+            {
+                size_t count = fread(buffer, 1, min(sizeof(buffer), *length - content.size()), stdin);
+                if (count == 0)
                 {
                     return nullopt;
                 }
-                return content;
+                content.append(buffer, count);
             }
-
-            constexpr string_view lengthHeader = "Content-Length:";
-            if (strncmp(header, lengthHeader.data(), lengthHeader.size()) == 0)
-            {
-                contentLength = strtoul(header + lengthHeader.size(), nullptr, 10);
-            }
-            // Other headers, such as Content-Type, need no action.
+            return content;
         }
         return nullopt;
     }
