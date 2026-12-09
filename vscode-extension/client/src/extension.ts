@@ -68,46 +68,53 @@ const restartLanguageServer = async (context: ExtensionContext) => {
  * Start the Ice language server for .ice files. Not every platform the extension supports has one.
  */
 const startIceClient = async (context: ExtensionContext) => {
-  let serverPath = process.env.ICE_SERVER_PATH;
-  if (!serverPath) {
-    throw new Error("ICE_SERVER_PATH must be set.");
-  }
-
-  // The Ice language server reads the include directories when it starts. Relative ones are resolved against the
-  // first workspace folder.
-  const workspaceFolder = workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
-  const includeDirectories = workspace
-    .getConfiguration("slice.ice")
-    .get<string[]>("includeDirectories", [])
-    .map((directory) => path.resolve(workspaceFolder, directory));
-
-  if (isProduction) {
-    serverPath = context.extensionPath + `${serverPath}${targetTriple()}/release`;
-    // The Slice files of Ice, such as Ice/Identity.ice, packaged with the extension.
-    includeDirectories.push(path.join(context.extensionPath, "ice", "slice"));
-  }
-
-  const ext = process.platform === "win32" ? ".exe" : "";
-  const command = path.join(serverPath, `ice-language-server${ext}`);
-  if (!existsSync(command)) {
-    traceOutputChannel.info(`No Ice language server at ${command}.`);
-    return;
-  }
-
-  const run: Executable = { command };
-  iceClient = new LanguageClient(
-    "ice",
-    "Ice",
-    { run, debug: run },
-    {
-      documentSelector: [{ scheme: "file", language: "ice" }],
-      outputChannel: traceOutputChannel,
-      revealOutputChannelOn: RevealOutputChannelOn.Never,
-      initializationOptions: { includeDirectories },
+  try {
+    let serverPath = process.env.ICE_SERVER_PATH;
+    if (!serverPath) {
+      throw new Error("ICE_SERVER_PATH must be set.");
     }
-  );
-  await iceClient.start();
-  traceOutputChannel.info("Ice client started");
+
+    // The Ice language server reads the include directories when it starts. Relative ones are resolved against the
+    // first workspace folder.
+    const workspaceFolder = workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
+    const includeDirectories = workspace
+      .getConfiguration("slice.ice")
+      .get<string[]>("includeDirectories", [])
+      .map((directory) => path.resolve(workspaceFolder, directory));
+
+    if (isProduction) {
+      serverPath = context.extensionPath + `${serverPath}${targetTriple()}/release`;
+      // The Slice files of Ice, such as Ice/Identity.ice, packaged with the extension.
+      includeDirectories.push(path.join(context.extensionPath, "ice", "slice"));
+    }
+
+    const ext = process.platform === "win32" ? ".exe" : "";
+    const command = path.join(serverPath, `ice-language-server${ext}`);
+    if (!existsSync(command)) {
+      traceOutputChannel.info(`No Ice language server at ${command}.`);
+      return;
+    }
+
+    const run: Executable = { command };
+    iceClient = new LanguageClient(
+      "ice",
+      "Ice",
+      { run, debug: run },
+      {
+        documentSelector: [{ scheme: "file", language: "ice" }],
+        outputChannel: traceOutputChannel,
+        revealOutputChannelOn: RevealOutputChannelOn.Never,
+        initializationOptions: { includeDirectories },
+      }
+    );
+    await iceClient.start();
+    traceOutputChannel.info("Ice client started");
+  } catch (error) {
+    traceOutputChannel.error(`Failed to start Ice client: ${error}`);
+    window.showErrorMessage(
+      "Ice Language Server failed to start. See the trace for more information."
+    );
+  }
 };
 
 /**
@@ -176,14 +183,7 @@ export async function activate(context: ExtensionContext) {
     return;
   }
 
-  try {
-    await startIceClient(context);
-  } catch (error) {
-    traceOutputChannel.error(`Failed to start Ice client: ${error}`);
-    window.showErrorMessage(
-      "Ice Language Server failed to start. See the trace for more information."
-    );
-  }
+  await startIceClient(context);
 
   // Find and start the language server.
   try {

@@ -11,6 +11,7 @@ jobs:
   build-ice-language-server:
     timeout-minutes: 20
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: macos-26

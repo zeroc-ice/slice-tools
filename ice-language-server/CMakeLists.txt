@@ -2,6 +2,9 @@
 
 cmake_minimum_required(VERSION 3.24)
 
+# Like the Ice makefiles, which build the Slice library for macOS 14 and later.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "The minimum macOS version to run on")
+
 project(ice-language-server VERSION 0.1.0 LANGUAGES CXX)
 
 # An Ice source tree with its static Slice and IceUtil libraries built.
@@ -58,6 +61,10 @@ else()
         -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wpedantic)
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The C++ runtime is linked statically, so that the executable runs on distributions older than the build machine.
+    target_link_options(ice-language-server PRIVATE -static-libstdc++ -static-libgcc)
+endif()
 if(APPLE)
     # Like the Ice makefiles: mcpp's common symbols ask for more alignment than the linker gives a segment.
     target_link_options(ice-language-server PRIVATE -Wl,-max_default_common_align,0x4000)
