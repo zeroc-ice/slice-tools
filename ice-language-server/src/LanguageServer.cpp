@@ -21,6 +21,7 @@ namespace
     // JSON-RPC and LSP error codes.
     constexpr int MethodNotFound = -32601;
     constexpr int InvalidRequest = -32600;
+    constexpr int InternalError = -32603;
 
     // A request failure, sent to the client as the response's error.
     struct ResponseError
@@ -364,6 +365,10 @@ LanguageServer::handle(const JsonValue& message)
         catch (const ResponseError& error)
         {
             response["error"] = JsonObject{{"code", error.code}, {"message", error.message}};
+        }
+        catch (const exception& ex)
+        {
+            response["error"] = JsonObject{{"code", InternalError}, {"message", ex.what()}};
         }
     }
     _send(response);
