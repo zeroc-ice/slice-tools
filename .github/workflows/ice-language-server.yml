@@ -1,0 +1,55 @@
+name: ice-language-server
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+# See https://docs.github.com/en/actions/using-jobs/using-concurrency#example-using-a-fallback-value
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  build-ice-language-server:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout Ice
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: zeroc-ice/ice
+          path: ice
+          persist-credentials: false
+
+      - name: Install mcpp on macOS
+        if: runner.os == 'macOS'
+        run: brew install mcpp
+
+      - name: Install mcpp on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libmcpp-dev
+
+      - name: Build the Slice compiler library
+        run: make -j4 -C ice/cpp Slice IceUtil
+
+      - name: Configure
+        run: >
+          cmake -S ice-language-server -B ice-language-server/build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DICE_SOURCE_DIR="$PWD/ice"
+
+      - name: Build
+        run: cmake --build ice-language-server/build
