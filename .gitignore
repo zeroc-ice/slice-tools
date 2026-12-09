@@ -7,3 +7,5 @@ target
 
 # Copied from the top-level 'syntaxes' folder when packaging the extension.
 /vscode-extension/syntaxes
+# Copied from the Ice repository when packaging the extension.
+/vscode-extension/ice

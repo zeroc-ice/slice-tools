@@ -2,12 +2,12 @@
 
 Editor tools for the Slice interface definition language: `.ice` files for [Ice] and `.slice` files for [IceRPC].
 
-| Directory                                      | Description                                                                                   |
-|------------------------------------------------|-----------------------------------------------------------------------------------------------|
-| [ice-language-server](ice-language-server)     | The Ice language server for `.ice` files, written in C++.                                     |
-| [slice-language-server](slice-language-server) | The Slice language server for `.slice` files, written in Rust.                                |
-| [syntaxes](syntaxes)                           | The TextMate grammars used to highlight `.ice` and `.slice` files.                            |
-| [vscode-extension](vscode-extension)           | The [Slice extension for Visual Studio Code][marketplace], which bundles the language server. |
+| Directory                                      | Description                                                                                    |
+|------------------------------------------------|------------------------------------------------------------------------------------------------|
+| [ice-language-server](ice-language-server)     | The Ice language server for `.ice` files, written in C++.                                      |
+| [slice-language-server](slice-language-server) | The Slice language server for `.slice` files, written in Rust.                                 |
+| [syntaxes](syntaxes)                           | The TextMate grammars used to highlight `.ice` and `.slice` files.                             |
+| [vscode-extension](vscode-extension)           | The [Slice extension for Visual Studio Code][marketplace], which bundles the language servers. |
 
 GitHub highlights `.ice` files with the grammar in [syntaxes](syntaxes), through [Linguist].
 

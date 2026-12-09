@@ -108,8 +108,11 @@ jobs:
           path: ./slice-language-server/target/${{ matrix.target }}/release/${{ matrix.bin }}
           if-no-files-found: error
 
+  build-ice-language-server:
+    uses: ./.github/workflows/ice-language-server.yml
+
   build-vsix:
-    needs: build-language-server
+    needs: [build-language-server, build-ice-language-server]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -119,7 +122,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download language server
+      - name: Download language servers
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ./vscode-extension/server/target
@@ -129,15 +132,26 @@ jobs:
           set -eux
           cd ./server/target
 
-          for archive in slice-language-server_*; do
-            target=${archive#slice-language-server_}
-            mv $archive ${target}
-            mkdir ${target}/release
-            mv ${target}/slice-language-server* ${target}/release
-            chmod +x ${target}/release/*
+          for archive in slice-language-server_* ice-language-server_*; do
+            target="${archive#*_}"
+            mkdir -p "$target/release"
+            mv "$archive"/* "$target/release"
+            rmdir "$archive"
           done
+          chmod +x ./*/release/*
           # Print the contents of the directory to make sure everything is in the right place
           find .
+
+      - name: Checkout the Slice files of Ice
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: zeroc-ice/ice
+          path: ice
+          sparse-checkout: slice
+          persist-credentials: false
+
+      - name: Copy the Slice files of Ice
+        run: mkdir ice && cp -R ../ice/slice ice/slice
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
 

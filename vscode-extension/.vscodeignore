@@ -11,6 +11,8 @@ client/**
 server/**
 !server/target/*/release/slice-language-server
 !server/target/*/release/slice-language-server.exe
+!server/target/*/release/ice-language-server
+!server/target/*/release/ice-language-server.exe
 
 # Slice
 slice/**/Internal
