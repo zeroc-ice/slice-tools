@@ -51,6 +51,8 @@ if(MSVC)
     # Like the Ice MSBuild projects of the Slice compilers, which build the Slice library with the static runtime.
     target_compile_definitions(ice-language-server PRIVATE ICE_BUILDING_SLICE_COMPILERS)
     set_target_properties(ice-language-server PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreaded)
+    # The file functions of the IceUtil library call the Windows shell API.
+    target_link_libraries(ice-language-server PRIVATE Shlwapi)
 else()
     target_compile_options(ice-language-server PRIVATE
         -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wpedantic)
