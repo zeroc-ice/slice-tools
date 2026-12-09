@@ -232,22 +232,28 @@ namespace
         return uri;
     }
 
-    optional<string> readLine(const string& path, int line)
+    // Returns the lines of the file @p path, without their line terminators, or no lines if it can't be read.
+    vector<string> readLines(const string& path)
     {
+        vector<string> lines;
         ifstream in{IceInternal::streamFilename(path)};
-        string text;
-        for (int i = 0; i <= line; ++i)
+        string line;
+        while (getline(in, line))
         {
-            if (!getline(in, text))
+            if (!line.empty() && line.back() == '\r')
             {
-                return nullopt;
+                line.pop_back();
             }
+            lines.push_back(std::move(line));
         }
-        if (!text.empty() && text.back() == '\r')
-        {
-            text.pop_back();
-        }
-        return text;
+        return lines;
+    }
+
+    // Returns the text of the line at the 0-based index @p line, or an empty string if there's no such line.
+    string_view lineText(const vector<string>& lines, int line)
+    {
+        return line >= 0 && static_cast<size_t>(line) < lines.size() ? string_view{lines[static_cast<size_t>(line)]}
+                                                                     : string_view{};
     }
 
     // LSP positions count UTF-16 code units; UTF-8 continuation bytes count as nothing, 4-byte sequences as two.
@@ -282,12 +288,12 @@ namespace
 
     JsonObject position(int line, int character) { return {{"line", line}, {"character", character}}; }
 
-    // Returns the range of @p path that @p span covers. An empty span, such as the span of a preprocessor diagnostic,
-    // covers the text of its line, and a span with no line covers the text of the first line.
-    JsonObject range(const string& path, const SourceSpan& span)
+    // Returns the range that @p span covers in a file with the given @p lines. An empty span, such as the span of a
+    // preprocessor diagnostic, covers the text of its line, and a span with no line covers the text of the first line.
+    JsonObject range(const vector<string>& lines, const SourceSpan& span)
     {
         int firstLine = max(span.firstLine - 1, 0);
-        string firstText = readLine(path, firstLine).value_or("");
+        string_view firstText = lineText(lines, firstLine);
         if (span.firstLine == span.lastLine && span.firstColumn == span.lastColumn)
         {
             size_t start = firstText.find_first_not_of(" \t");
@@ -298,7 +304,7 @@ namespace
         }
 
         int lastLine = span.lastLine - 1;
-        string lastText = lastLine == firstLine ? firstText : readLine(path, lastLine).value_or("");
+        string_view lastText = lineText(lines, lastLine);
         auto character = [](string_view text, int column)
         { return utf16Length(text.substr(0, static_cast<size_t>(column))); };
         return {
@@ -399,7 +405,7 @@ LanguageServer::handleRequest(const string& method, const JsonValue& params)
             return nullptr;
         }
         const string& file = definition->span.filename;
-        return JsonObject{{"uri", pathToUri(file)}, {"range", range(file, definition->span)}};
+        return JsonObject{{"uri", pathToUri(file)}, {"range", range(readLines(file), definition->span)}};
     }
     throw ResponseError{MethodNotFound, "unsupported method '" + method + "'"};
 }
@@ -471,13 +477,19 @@ LanguageServer::compile(const string& uri)
 
     // The parser reports the file it was given by its canonical path, which can differ from the editor's.
     string canonicalPath = fullPath(path);
+    map<string, vector<string>> fileLines;
     for (const auto& diagnostic : diagnostics)
     {
         const string& diagnosticFile = diagnostic.span.filename;
         string file = diagnosticFile.empty() || diagnosticFile == canonicalPath ? path : diagnosticFile;
         string fileUri = file == path ? uri : pathToUri(file);
+        auto lines = fileLines.find(file);
+        if (lines == fileLines.end())
+        {
+            lines = fileLines.emplace(file, readLines(file)).first;
+        }
         document.diagnostics[fileUri].emplace_back(JsonObject{
-            {"range", range(file, diagnostic.span)},
+            {"range", range(lines->second, diagnostic.span)},
             {"severity", lspSeverity(diagnostic.severity)},
             {"source", "slice"},
             {"message", diagnostic.message}});
@@ -555,8 +567,8 @@ LanguageServer::findDefinition(const JsonValue& params) const
     }
 
     const JsonValue& pos = params["position"];
-    optional<string> line = readLine(uriToPath(uri), pos["line"].asInt());
-    string identifier = line ? identifierAt(*line, pos["character"].asInt()) : "";
+    string identifier =
+        identifierAt(lineText(readLines(uriToPath(uri)), pos["line"].asInt()), pos["character"].asInt());
     if (identifier.empty() || identifier == "::")
     {
         return nullptr;
