@@ -453,7 +453,7 @@ LanguageServer::compile(const string& uri)
     string path = uriToPath(uri);
 
     vector<Diagnostic> diagnostics;
-    setDiagnosticHandler([&diagnostics](const Diagnostic& diagnostic) { diagnostics.push_back(diagnostic); });
+    auto diagnosticHandler = [&diagnostics](const Diagnostic& diagnostic) { diagnostics.push_back(diagnostic); };
 
     Document document;
     try
@@ -463,11 +463,11 @@ LanguageServer::compile(const string& uri)
         {
             args.push_back("-I" + Preprocessor::normalizeIncludePath(directory));
         }
-        Preprocessor preprocessor{path, args};
+        Preprocessor preprocessor{path, args, diagnosticHandler};
         FILE* preprocessed = preprocessor.preprocess("-D__ICE_LANGUAGE_SERVER__");
         if (preprocessed)
         {
-            UnitPtr unit = Unit::createUnit("");
+            UnitPtr unit = Unit::createUnit("", {.diagnosticHandler = diagnosticHandler});
             unit->parse(path, preprocessed, false);
             MarkdownDocCommentFormatter formatter;
             parseAllDocComments(unit, formatter);
@@ -491,7 +491,6 @@ LanguageServer::compile(const string& uri)
     {
         diagnostics.push_back({Diagnostic::Severity::Error, SourceSpan{path}, ex.what()});
     }
-    setDiagnosticHandler(nullptr);
 
     // The parser reports the file it was given by its canonical path, which can differ from the editor's.
     string canonicalPath = fullPath(path);
