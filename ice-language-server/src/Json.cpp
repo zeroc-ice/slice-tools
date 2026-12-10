@@ -323,72 +323,11 @@ namespace
         int _depth{0};
     };
 
-    // Returns the length of the well-formed UTF-8 sequence at the start of @p s, or 0 if it doesn't start with one.
-    // The byte ranges are those of the Unicode Standard, table 3-7.
-    size_t utf8SequenceLength(string_view s)
-    {
-        auto byte = [s](size_t i) { return static_cast<unsigned char>(i < s.size() ? s[i] : '\0'); };
-        auto between = [](unsigned char b, unsigned char low, unsigned char high) { return b >= low && b <= high; };
-        unsigned char b0 = byte(0);
-        bool continuation2 = between(byte(2), 0x80, 0xBF);
-        bool continuation3 = between(byte(3), 0x80, 0xBF);
-        if (b0 <= 0x7F)
-        {
-            return 1;
-        }
-        if (between(b0, 0xC2, 0xDF))
-        {
-            return between(byte(1), 0x80, 0xBF) ? 2 : 0;
-        }
-        if (b0 == 0xE0)
-        {
-            return between(byte(1), 0xA0, 0xBF) && continuation2 ? 3 : 0;
-        }
-        if (between(b0, 0xE1, 0xEC) || between(b0, 0xEE, 0xEF))
-        {
-            return between(byte(1), 0x80, 0xBF) && continuation2 ? 3 : 0;
-        }
-        if (b0 == 0xED)
-        {
-            return between(byte(1), 0x80, 0x9F) && continuation2 ? 3 : 0;
-        }
-        if (b0 == 0xF0)
-        {
-            return between(byte(1), 0x90, 0xBF) && continuation2 && continuation3 ? 4 : 0;
-        }
-        if (between(b0, 0xF1, 0xF3))
-        {
-            return between(byte(1), 0x80, 0xBF) && continuation2 && continuation3 ? 4 : 0;
-        }
-        if (b0 == 0xF4)
-        {
-            return between(byte(1), 0x80, 0x8F) && continuation2 && continuation3 ? 4 : 0;
-        }
-        return 0;
-    }
-
-    // JSON text must be UTF-8, so each byte that isn't part of a well-formed UTF-8 sequence, as in an .ice file saved
-    // as Latin-1, is written as U+FFFD REPLACEMENT CHARACTER.
     void serializeString(string& out, string_view s)
     {
         out += '"';
-        for (size_t i = 0; i < s.size(); ++i)
+        for (char c : s)
         {
-            char c = s[i];
-            if (static_cast<unsigned char>(c) >= 0x80)
-            {
-                size_t length = utf8SequenceLength(s.substr(i));
-                if (length == 0)
-                {
-                    out += "\\uFFFD";
-                }
-                else
-                {
-                    out += s.substr(i, length);
-                    i += length - 1;
-                }
-                continue;
-            }
             switch (c)
             {
                 case '"':
