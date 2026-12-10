@@ -476,7 +476,7 @@ LanguageServer::compile(const string& uri)
     }
     catch (const exception& ex)
     {
-        diagnostics.push_back({Diagnostic::Severity::Error, SourceSpan{path}, ex.what(), {}});
+        diagnostics.push_back({Diagnostic::Severity::Error, SourceSpan{path}, ex.what()});
     }
     setDiagnosticHandler(nullptr);
 
