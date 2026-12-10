@@ -62,8 +62,9 @@ else()
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # The C++ runtime is linked statically, so that the executable runs on distributions older than the build machine.
-    target_link_options(ice-language-server PRIVATE -static-libstdc++ -static-libgcc)
+    # Like the Ice makefiles, which link the Slice compilers statically, so that the executable runs on distributions
+    # with an older C library than the build machine's.
+    target_link_options(ice-language-server PRIVATE -static)
 endif()
 if(APPLE)
     # Like the Ice makefiles: mcpp's common symbols ask for more alignment than the linker gives a segment.
