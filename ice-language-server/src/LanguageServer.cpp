@@ -175,13 +175,17 @@ namespace
         return -1;
     }
 
-    // Converts a 'file' URI to a path, such as 'file:///c%3A/a.ice' to 'c:/a.ice'.
+    // Converts a 'file' URI to a path, such as 'file:///c%3A/a.ice' to 'c:/a.ice', and a URI with a server, such as
+    // 'file://server/share/a.ice', to a UNC path, '//server/share/a.ice'.
     string uriToPath(string_view uri)
     {
         constexpr string_view scheme = "file://";
+        string_view server;
         if (uri.starts_with(scheme))
         {
             uri.remove_prefix(scheme.size());
+            server = uri.substr(0, uri.find('/'));
+            uri.remove_prefix(server.size());
         }
 
         string path;
@@ -198,6 +202,11 @@ namespace
             }
         }
 
+        if (!server.empty())
+        {
+            return "//" + string{server} + path;
+        }
+
         // A Windows path keeps its drive letter but loses the slash before it.
         if (path.size() >= 3 && path[0] == '/' && isalpha(static_cast<unsigned char>(path[1])) && path[2] == ':')
         {
@@ -206,19 +215,23 @@ namespace
         return path;
     }
 
+    // Converts a path to a 'file' URI. libSlice resolves symbolic links in the paths it reports, as mcpp does, so a
+    // file the editor reaches through a symbolic link gets a URI of its own: Go to Definition opens it in a second tab,
+    // and its diagnostics appear twice when the editor also has it open.
     string pathToUri(string_view path)
     {
-        string uri = "file://";
-        if (!path.starts_with('/'))
+        string normalized{path};
+        replace(normalized.begin(), normalized.end(), '\\', '/');
+
+        // A UNC path, '//server/share/a.ice', already starts with the URI's '//server', and a Windows path, 'c:/a.ice',
+        // needs a '/' before its drive letter.
+        string uri = "file:";
+        if (!normalized.starts_with("//"))
         {
-            uri += '/';
+            uri += normalized.starts_with('/') ? "//" : "///";
         }
-        for (char c : path)
+        for (char c : normalized)
         {
-            if (c == '\\')
-            {
-                c = '/';
-            }
             if (isalnum(static_cast<unsigned char>(c)) || string_view{"-._~/"}.find(c) != string_view::npos)
             {
                 uri += c;
