@@ -14,8 +14,8 @@ icefmt [options] paths...
 - `-v`, `--version` shows the version.
 
 `icefmt` rewrites each file in place. Given a directory, it formats all the `.ice` files in that directory,
-recursively. It skips the files and directories whose name starts with a dot, and `node_modules` directories, where
-npm installs the Slice files of the Ice for JavaScript package.
+recursively. It skips the files and directories whose name starts with a dot, `node_modules` directories, where npm
+installs the Slice files of the Ice for JavaScript package, and symbolic links.
 
 To leave a file out, put the comment `// icefmt: ignore-file` in it.
 

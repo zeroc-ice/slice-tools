@@ -45,8 +45,8 @@ namespace
     }
 
     // Returns the .ice files in a directory, recursively, in order. It skips the files and directories whose name
-    // starts with a dot, and node_modules directories, where npm installs the Slice files of the Ice for JavaScript
-    // package.
+    // starts with a dot, node_modules directories, where npm installs the Slice files of the Ice for JavaScript
+    // package, and symbolic links, which can lead out of the directory.
     vector<filesystem::path> sliceFilesIn(const filesystem::path& directory)
     {
         vector<filesystem::path> files;
@@ -61,7 +61,7 @@ namespace
                     entry.disable_recursion_pending();
                 }
             }
-            else if (entry->is_regular_file() && name.extension() == ".ice")
+            else if (!entry->is_symlink() && entry->is_regular_file() && name.extension() == ".ice")
             {
                 files.push_back(entry->path());
             }

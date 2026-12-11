@@ -96,14 +96,19 @@ add_test(NAME format-wide-name COMMAND "${CMAKE_COMMAND}"
     -P "${tests}/FormatTest.cmake")
 
 # Given a directory, icefmt formats all the .ice files in that directory, recursively. It skips the files and
-# directories whose name starts with a dot, and node_modules directories. The test creates its directory here because
-# the repository ignores node_modules.
+# directories whose name starts with a dot, node_modules directories, and symbolic links. The test creates its
+# directory here because the repository ignores node_modules.
 set(directory "${output}/directory")
 file(WRITE "${directory}/nested/found.ice" "module  Demo {}\n")
 file(WRITE "${directory}/nested/skipped.txt" "module  Demo {}\n")
 file(WRITE "${directory}/nested/説明.txt" "module  Demo {}\n")
 file(WRITE "${directory}/.hidden/skipped.ice" "module  Demo {}\n")
 file(WRITE "${directory}/node_modules/skipped.ice" "module  Demo {}\n")
+if(NOT WIN32)
+    # Windows needs a privilege to create a symbolic link.
+    file(MAKE_DIRECTORY "${directory}/linked")
+    file(CREATE_LINK "${directory}/nested/found.ice" "${directory}/linked/skipped.ice" SYMBOLIC)
+endif()
 add_test(NAME directory COMMAND icefmt --check "${directory}")
 set_tests_properties(directory PROPERTIES
     PASS_REGULAR_EXPRESSION "found\\.ice"
