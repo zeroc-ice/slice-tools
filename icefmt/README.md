@@ -33,7 +33,7 @@ To leave part of a file as written, put one of these comments on a line of its o
   `// icefmt: on` precedes, or to the end of their module, class, or other body.
 
 The text left as written takes the indentation of the code around it, and its lines keep their indentation relative to
-the first one.
+the first one. A line that continues a preprocessor directive stays as written.
 
 `icefmt` formats a file as written, without running the preprocessor. A file that is valid Slice only after
 preprocessing has a syntax error for `icefmt`: for example, a file where a macro expands to metadata, or where an

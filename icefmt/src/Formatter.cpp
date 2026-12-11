@@ -394,8 +394,8 @@ namespace
     {
         size_t next = first + 1;
 
-        // When 'off' and 'ignore' lead the same child, 'off' counts: it covers that child too. An 'on' after the 'off'
-        // turns formatting back on before the child.
+        // When 'off' and 'ignore' lead the same child, 'off' counts, because it covers that child too. An 'on' after
+        // the 'off' turns formatting back on before the child.
         optional<size_t> marker = markerIndex(children[first], offComment);
         optional<size_t> on = markerIndex(children[first], onComment);
         if (marker && !(on && *on > *marker))
