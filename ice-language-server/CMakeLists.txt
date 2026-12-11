@@ -63,8 +63,9 @@ endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Like the Ice makefiles, which link the Slice compilers statically, so that the executable runs on distributions
-    # with an older C library than the build machine's.
-    target_link_options(ice-language-server PRIVATE -static)
+    # with an older C library than the build machine's. A static PIE also loads at a random address.
+    set_target_properties(ice-language-server PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_link_options(ice-language-server PRIVATE -static-pie)
 endif()
 if(APPLE)
     # Like the Ice makefiles: mcpp's common symbols ask for more alignment than the linker gives a segment.
