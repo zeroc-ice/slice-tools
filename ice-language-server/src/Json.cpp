@@ -141,6 +141,10 @@ namespace
                 {
                     return result;
                 }
+                if (static_cast<unsigned char>(c) < 0x20)
+                {
+                    fail("unescaped control character");
+                }
                 if (c != '\\')
                 {
                     result += c;
@@ -263,27 +267,50 @@ namespace
             }
         }
 
+        // Parses '[-] int [frac] [exp]', where int is 0 or doesn't start with 0.
         JsonValue parseNumber()
         {
             size_t start = _pos;
             consume('-');
-            while (_pos < _text.size() && string_view{"0123456789.eE+-"}.find(_text[_pos]) != string_view::npos)
+            if (!consume('0'))
             {
-                _pos++;
+                expectDigits();
             }
+            if (consume('.'))
+            {
+                expectDigits();
+            }
+            if (consume('e') || consume('E'))
+            {
+                if (!consume('+'))
+                {
+                    consume('-');
+                }
+                expectDigits();
+            }
+
             string number{_text.substr(start, _pos - start)};
-            char* end = nullptr;
-            double value = strtod(number.c_str(), &end);
-            if (number.empty() || end != number.c_str() + number.size())
-            {
-                fail("invalid value");
-            }
+            double value = strtod(number.c_str(), nullptr);
             // strtod returns infinity for a number too large for a double, and JSON has no representation for it.
             if (!isfinite(value))
             {
                 fail("number out of range");
             }
             return value;
+        }
+
+        // Skips one or more digits.
+        void expectDigits()
+        {
+            size_t start = _pos;
+            while (_pos < _text.size() && _text[_pos] >= '0' && _text[_pos] <= '9')
+            {
+                _pos++;
+            }
+            if (_pos == start)
+            {
+                fail("invalid value");
+            }
         }
 
         void expectLiteral(string_view literal)
