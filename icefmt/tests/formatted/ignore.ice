@@ -90,6 +90,13 @@ module Demo
         // icefmt: on
         int fifth;
     }
+
+    // The comment that turns formatting off counts when the two comments lead the same definition.
+    // icefmt: ignore
+    // icefmt: off
+    const int    Thirteen   = 13;
+    const int    Fourteen = 14;
+    // icefmt: on
 }
 
 // Formatting stays off to the end of the file.
