@@ -1,6 +1,6 @@
 // Copyright (c) ZeroC, Inc.
 
-import { workspace, ExtensionContext, window } from "vscode";
+import { workspace, Disposable, ExtensionContext, window } from "vscode";
 import {
   Executable,
   LanguageClient,
@@ -61,7 +61,7 @@ const stopLanguageServers = async () => {
 
 const restartLanguageServer = async (context: ExtensionContext) => {
   await stopLanguageServers();
-  await activate(context);
+  await startLanguageServer(context);
 };
 
 /**
@@ -120,8 +120,8 @@ const startIceClient = async (context: ExtensionContext) => {
 /**
  * Set up handling for configuration changes.
  */
-const handleConfigurationChanges = (context: ExtensionContext) => {
-  workspace.onDidChangeConfiguration(async (event) => {
+const handleConfigurationChanges = (context: ExtensionContext): Disposable => {
+  return workspace.onDidChangeConfiguration(async (event) => {
     // Check if any configuration under 'slice' has changed
     if (event.affectsConfiguration("slice")) {
       const config = workspace.getConfiguration("slice");
@@ -172,20 +172,29 @@ const handleConfigurationChanges = (context: ExtensionContext) => {
 export async function activate(context: ExtensionContext) {
   traceOutputChannel.info("Activating extension...");
 
-  handleConfigurationChanges(context);
+  context.subscriptions.push(handleConfigurationChanges(context));
+  traceOutputChannel.info("Successfully registered extension listeners.");
 
-  // Don't activate the extension if languageServer.enabled is false.
+  const isLanguageServerEnabled = workspace.getConfiguration("slice").get<boolean>("languageServer.enabled");
+  if (isLanguageServerEnabled) {
+    await startLanguageServer(context);
+  } else {
+    traceOutputChannel.info("Skipping language server initialization due to 'languageServer.enabled'.");
+  }
+}
+
+/**
+ * Find and start the Slice and Ice language servers.
+ * @param {ExtensionContext} context - The extension context.
+ */
+async function startLanguageServer(context: ExtensionContext) {
+  traceOutputChannel.info("Starting Slice language server...");
+
   const config = workspace.getConfiguration("slice");
   const configuration_sets = config.get<unknown[]>("configurations");
-  const enableLanguageServer = config.get<boolean>("languageServer.enabled");
-  if (!enableLanguageServer) {
-    traceOutputChannel.info("Language server initially disabled.");
-    return;
-  }
 
   await startIceClient(context);
 
-  // Find and start the language server.
   try {
     const env = { ...process.env };
     let serverPath = process.env.SERVER_PATH;
