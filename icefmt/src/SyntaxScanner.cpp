@@ -243,8 +243,20 @@ namespace
         return identifier.find("::") == string_view::npos ? TokenKind::Identifier : TokenKind::ScopedIdentifier;
     }
 
+    // What the scanner learned from a "/*" or a '"' that nothing closes. Looking again from each one that follows
+    // would take quadratic time.
+    struct Unterminated
+    {
+        // Whether a "/*" had no "*/" after it. No later "/*" has one either.
+        bool blockComment = false;
+
+        // The end of the line of a '"' that nothing closes. Each '"' that follows on that line comes after a backslash,
+        // and nothing closes it either.
+        size_t stringLiteralLineEnd = 0;
+    };
+
     // Returns the kind of the lexeme that starts at 'start', or nullopt for whitespace, and the offset where it ends.
-    pair<optional<TokenKind>, size_t> lexemeAt(string_view text, size_t start)
+    pair<optional<TokenKind>, size_t> lexemeAt(string_view text, size_t start, Unterminated& unterminated)
     {
         char c = text[start];
         if (c == '\n')
@@ -269,19 +281,21 @@ namespace
         {
             return {TokenKind::LineComment, continuedLineEnd(text, start)};
         }
-        if (c == '/' && isAt(text, start + 1, '*'))
+        if (c == '/' && isAt(text, start + 1, '*') && !unterminated.blockComment)
         {
             if (size_t end = blockCommentEnd(text, start); end > start)
             {
                 return {TokenKind::BlockComment, end};
             }
+            unterminated.blockComment = true;
         }
-        if (c == '"')
+        if (c == '"' && start >= unterminated.stringLiteralLineEnd)
         {
             if (size_t end = stringLiteralEnd(text, start); end > start)
             {
                 return {TokenKind::StringLiteral, end};
             }
+            unterminated.stringLiteralLineEnd = text.find('\n', start);
         }
 
         // The longer of the two literals wins: '1' is an integer and '1e5' a floating-point number.
@@ -336,12 +350,13 @@ vector<Lexeme>
 IceFmt::scan(string_view text)
 {
     vector<Lexeme> lexemes;
+    Unterminated unterminated;
     size_t offset = 0;
     int line = 1;
     int column = 0;
     while (offset < text.size())
     {
-        auto [kind, end] = lexemeAt(text, offset);
+        auto [kind, end] = lexemeAt(text, offset, unterminated);
         string_view lexeme = text.substr(offset, end - offset);
         if (kind)
         {
