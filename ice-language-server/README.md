@@ -17,13 +17,13 @@ The client gives the directories that `#include` searches in the `initialization
 
 ## Building
 
-Building `ice-language-server` requires CMake 3.24 or later, a C++20 compiler, and an Ice source tree with its Slice
+Building `ice-language-server` requires CMake 3.24 or later, a C++20 compiler, and an Ice 3.8 source tree with its Slice
 compiler library built. [Building Ice for C++][building] lists what the Ice build needs.
 
 On Linux and macOS:
 
 ```
-git clone https://github.com/zeroc-ice/ice
+git clone --branch 3.8 https://github.com/zeroc-ice/ice
 make -C ice/cpp Slice IceUtil
 cmake -S ice-language-server -B ice-language-server/build -DCMAKE_BUILD_TYPE=Release -DICE_SOURCE_DIR="$PWD/ice"
 cmake --build ice-language-server/build
@@ -34,7 +34,7 @@ The executable is `ice-language-server/build/ice-language-server`.
 On Windows, from a Visual Studio Developer Command Prompt:
 
 ```
-git clone https://github.com/zeroc-ice/ice
+git clone --branch 3.8 https://github.com/zeroc-ice/ice
 MSBuild /m ice\cpp\msbuild\ice.proj /t:NuGetRestore
 MSBuild /m ice\cpp\msbuild\ice.slnx /p:Configuration=Release /p:Platform=x64 /t:slice
 cmake -S ice-language-server -B ice-language-server\build -DICE_SOURCE_DIR=%CD%\ice
@@ -48,5 +48,5 @@ The executable is `ice-language-server\build\Release\ice-language-server.exe`.
 `ice-language-server` links the Slice compiler library of Ice, so it is licensed under the [GNU General Public
 License v2](LICENSE), unlike the rest of Slice Tools.
 
-[building]: https://github.com/zeroc-ice/ice/blob/main/cpp/BUILDING.md
+[building]: https://github.com/zeroc-ice/ice/blob/3.8/cpp/BUILDING.md
 [language server]: https://microsoft.github.io/language-server-protocol/

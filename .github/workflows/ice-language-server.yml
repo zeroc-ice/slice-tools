@@ -37,8 +37,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: zeroc-ice/ice
-          # The diagnostic handler isn't on main until zeroc-ice/ice#7052 merges.
-          ref: diagnostic-handler
+          ref: "3.8"
           path: ice
           persist-credentials: false
 
