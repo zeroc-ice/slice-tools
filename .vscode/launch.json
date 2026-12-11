@@ -15,7 +15,8 @@
       "preLaunchTask": "Watch Client",
       "env": {
         "SERVER_PATH": "${workspaceFolder}/slice-language-server/target/",
-        "BUILT_IN_SLICE_PATH": "${workspaceFolder}/vscode-extension/slice/"
+        "BUILT_IN_SLICE_PATH": "${workspaceFolder}/vscode-extension/slice/",
+        "ICE_SERVER_PATH": "${workspaceFolder}/ice-language-server/build/"
       }
     }
   ]

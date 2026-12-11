@@ -89,6 +89,14 @@
             ]
           }
         },
+        "slice.ice.includeDirectories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Directories searched for the files that .ice files include. Relative paths are resolved against the first workspace folder."
+        },
         "slice.languageServer.enabled": {
           "type": "boolean",
           "default": true,
@@ -110,13 +118,13 @@
   "scripts": {
     "build:prod": "NODE_ENV=production tsc -b",
     "compile": "tsc -b",
-    "esbuild-base": "esbuild ./client/src/extension.ts --bundle --outfile=client/out/extension.js --external:vscode --format=cjs --platform=node --define:process.env.SERVER_PATH='\"/server/target/\"' --define:process.env.BUILT_IN_SLICE_PATH='\"/slice/\"'  --define:process.env.NODE_ENV='\"production\"'",
+    "esbuild-base": "esbuild ./client/src/extension.ts --bundle --outfile=client/out/extension.js --external:vscode --format=cjs --platform=node --define:process.env.SERVER_PATH='\"/server/target/\"' --define:process.env.BUILT_IN_SLICE_PATH='\"/slice/\"' --define:process.env.ICE_SERVER_PATH='\"/server/target/\"' --define:process.env.NODE_ENV='\"production\"'",
     "esbuild-watch": "npm run esbuild-base -- --sourcemap --watch",
     "esbuild": "npm run esbuild-base -- --sourcemap",
     "lint": "eslint client/src",
-    "make-readonly": "echo \"Making /slice readonly for distribution\" && run-script-os",
-    "make-readonly:nix": "chmod -R a-w ./slice",
-    "make-readonly:win32": "attrib +r /s /d /l .\\slice\\*",
+    "make-readonly": "echo \"Making /slice and /ice/slice readonly for distribution\" && run-script-os",
+    "make-readonly:nix": "chmod -R a-w ./slice ./ice/slice",
+    "make-readonly:win32": "attrib +r /s /d /l .\\slice\\* && attrib +r /s /d /l .\\ice\\slice\\*",
     "sync-syntaxes": "node -e \"require('fs').cpSync('../syntaxes', 'syntaxes', { recursive: true })\"",
     "postinstall": "cd client && npm install",
     "precompile": "npm run sync-syntaxes",

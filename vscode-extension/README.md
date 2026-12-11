@@ -18,13 +18,20 @@ This extension supports syntax highlighting and validation for the following Sli
 
 ### Error Detection and Reporting
 
-Error checking is triggered every time a Slice file is saved or opened, and is only available for `.slice` files.
+Error checking is triggered every time a Slice file is saved or opened.
+
+For `.ice` files, error checking, hover, and Go to Definition come from the Ice language server, which the extension
+includes for macOS on Apple silicon, Linux, and Windows on x64.
 
 ## Configuration
 
-The Slice language server that ships with this extension can be configured with the following settings:
+The language servers that ship with this extension can be configured with the following settings:
 
-- `slice.languageServer.enabled`: A boolean indicating whether the server should be enabled. Defaults to `true`.
+- `slice.languageServer.enabled`: A boolean indicating whether the servers should be enabled. Defaults to `true`.
+
+- `slice.ice.includeDirectories`: An array of the directories that `#include` directives in `.ice` files search.
+Relative paths are resolved against the first workspace folder.
+The Slice files of Ice, such as `Ice/Identity.ice`, are always found.
 
 - `slice.configurations`: An array of configuration sets (independent groups of Slice files).
 This allows multiple Slice projects to exist within a single repository.
@@ -39,8 +46,7 @@ Each configuration set supports the following settings:
 
 If you do not specify any configuration sets, the extension will default to using the project's root directory for `paths`.
 
-**Note:** the language server only works with `.slice` files, and ignores any `.ice` files in your project.
-The above settings are only meaningful for projects using `.slice` files.
+**Note:** the `slice.configurations` setting is only meaningful for projects using `.slice` files.
 
 ### Example
 
