@@ -53,7 +53,7 @@ namespace
                 current.remove_suffix(1);
             }
 
-            size_t last = current.find_last_not_of(" \t");
+            size_t last = current.find_last_not_of(" \t\r");
             bool lastLine = end == string_view::npos;
             if (last == string_view::npos && lastLine && line > lexeme.line)
             {

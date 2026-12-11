@@ -73,6 +73,13 @@ add_test(NAME backslash COMMAND icefmt --check "${output}/backslash.ice")
 set_tests_properties(backslash PROPERTIES
     PASS_REGULAR_EXPRESSION "backslash\\.ice:3: blanks after the backslash that ends the line")
 
+# A carriage return after that backslash is refused like a blank, since formatting removes it too.
+file(WRITE "${output}/carriage-return.ice"
+    "module Demo\n{\n    struct A { int x; } // note \\\r\r\n    struct B { int y; }\n}\n")
+add_test(NAME carriage-return COMMAND icefmt --check "${output}/carriage-return.ice")
+set_tests_properties(carriage-return PROPERTIES
+    PASS_REGULAR_EXPRESSION "carriage-return\\.ice:3: blanks after the backslash that ends the line")
+
 # On Windows, a file name can hold characters that the code page of the process doesn't have.
 add_test(NAME format-wide-name COMMAND "${CMAKE_COMMAND}"
     -DICEFMT=$<TARGET_FILE:icefmt>
