@@ -148,34 +148,56 @@ namespace
     // Returns a line of a comment or preprocessor directive without the blanks and the carriage return that end it.
     string_view withoutTrailingBlanks(string_view line) { return line.substr(0, line.find_last_not_of(" \t\r") + 1); }
 
-    // Splits a comment or preprocessor directive into its lines. A line of a comment after the first one drops the
-    // indentation of the first one, and keeps the rest of its own as written. A line of a preprocessor directive after
-    // the first one stays as written: the preprocessor joins it to the line before it, with the blanks that start it.
-    vector<string> splitLines(const Trivia& trivia)
+    // A line of a comment, of a preprocessor directive, or of text left as written.
+    struct TriviaLine
     {
-        bool asWritten = trivia.kind == TokenKind::PreprocessorDirective;
+        string text;
+
+        // Whether the line continues a preprocessor directive.
+        bool continuesDirective;
+    };
+
+    // Splits a comment, a preprocessor directive, or text left as written into its lines. A line after the first one
+    // drops the indentation of the first one, and keeps the rest of its own as written. A line that continues a
+    // preprocessor directive stays as written: the preprocessor joins it to the line before it, with the blanks that
+    // start it.
+    vector<TriviaLine> splitLines(const Trivia& trivia)
+    {
+        // Where the lines that continue a preprocessor directive start. Text left as written can hold directives.
+        vector<size_t> continuations;
+        for (const Lexeme& lexeme : scan(trivia.text))
+        {
+            if (lexeme.kind == TokenKind::PreprocessorDirective)
+            {
+                auto offset = static_cast<size_t>(lexeme.text.data() - trivia.text.data());
+                size_t end = lexeme.text.find('\n');
+                while (end != string_view::npos)
+                {
+                    continuations.push_back(offset + end + 1);
+                    end = lexeme.text.find('\n', end + 1);
+                }
+            }
+        }
+
         auto column = static_cast<size_t>(trivia.column);
-        vector<string> lines;
-        string_view rest = trivia.text;
+        vector<TriviaLine> lines;
+        size_t start = 0;
         while (true)
         {
-            size_t end = rest.find('\n');
-            string_view current = withoutTrailingBlanks(rest.substr(0, end));
-            size_t indentation = current.find_first_not_of(" \t");
-            if (lines.empty() || current.empty() || asWritten)
+            size_t end = trivia.text.find('\n', start);
+            string_view current = withoutTrailingBlanks(trivia.text.substr(start, end - start));
+            bool continuesDirective = ranges::binary_search(continuations, start);
+            if (!lines.empty() && !current.empty() && !continuesDirective)
             {
-                lines.emplace_back(current);
+                current.remove_prefix(min(current.find_first_not_of(" \t"), column));
             }
-            else
-            {
-                lines.emplace_back(current.substr(min(indentation, column)));
-            }
+            lines.push_back({string{current}, continuesDirective});
 
             if (end == string_view::npos)
             {
                 return lines;
             }
-            rest.remove_prefix(end + 1);
+            start = end + 1;
         }
     }
 
@@ -195,14 +217,14 @@ namespace
 
             if (trivia.ownLine)
             {
-                vector<string> lines = splitLines(trivia);
+                vector<TriviaLine> lines = splitLines(trivia);
                 parts.push_back(endOfLine());
-                parts.push_back(text(lines.front()));
+                parts.push_back(text(lines.front().text));
                 for (size_t i = 1; i < lines.size(); ++i)
                 {
-                    // A line of a preprocessor directive holds its own indentation.
-                    parts.push_back(trivia.kind == TokenKind::PreprocessorDirective ? literalline() : hardline());
-                    parts.push_back(text(lines[i]));
+                    // A line that continues a preprocessor directive holds its own indentation.
+                    parts.push_back(lines[i].continuesDirective ? literalline() : hardline());
+                    parts.push_back(text(lines[i].text));
                 }
                 parts.push_back(endOfLine());
             }

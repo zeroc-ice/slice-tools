@@ -97,6 +97,13 @@ module Demo
     const int    Thirteen   = 13;
     const int    Fourteen = 14;
     // icefmt: on
+
+    // In text left as written, a line that continues a preprocessor directive keeps the blanks that start it.
+    // icefmt: off
+    #define LIMIT \
+            100
+    const int   Limit = LIMIT;
+    // icefmt: on
 }
 
 // Formatting stays off to the end of the file.
