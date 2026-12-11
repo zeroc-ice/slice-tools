@@ -119,7 +119,7 @@ main()
     {
         try
         {
-            server.handle(JsonValue::parse(*content));
+            server.handle(*content);
         }
         catch (const exception& ex)
         {

@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace IceLanguageServer
@@ -22,8 +23,9 @@ namespace IceLanguageServer
         /// @param send Sends a message to the client.
         explicit LanguageServer(std::function<void(const JsonValue&)> send);
 
-        /// Handles a request or notification from the client.
-        void handle(const JsonValue& message);
+        /// Handles a message from the client.
+        /// @param content The JSON text of the message.
+        void handle(std::string_view content);
 
         /// Returns the exit code once the client has sent the 'exit' notification.
         [[nodiscard]] std::optional<int> exitCode() const { return _exitCode; }
@@ -41,6 +43,15 @@ namespace IceLanguageServer
         };
 
     private:
+        /// The server's state in the protocol's lifecycle. The 'initialize' request moves it to Running, and the
+        /// 'shutdown' request to ShutDown.
+        enum class State
+        {
+            NotInitialized,
+            Running,
+            ShutDown
+        };
+
         struct Document
         {
             std::vector<Definition> definitions;
@@ -60,7 +71,7 @@ namespace IceLanguageServer
         std::function<void(const JsonValue&)> _send;
         std::vector<std::string> _includeDirectories;
         std::map<std::string, Document> _documents;
-        bool _shutdown{false};
+        State _state{State::NotInitialized};
         std::optional<int> _exitCode;
     };
 }

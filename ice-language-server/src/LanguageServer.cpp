@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <fstream>
 #include <set>
+#include <stdexcept>
 
 using namespace std;
 using namespace Slice;
@@ -19,9 +20,11 @@ using namespace IceLanguageServer;
 namespace
 {
     // JSON-RPC and LSP error codes.
+    constexpr int ParseError = -32700;
     constexpr int MethodNotFound = -32601;
     constexpr int InvalidRequest = -32600;
     constexpr int InternalError = -32603;
+    constexpr int ServerNotInitialized = -32002;
 
     // A request failure, sent to the client as the response's error.
     struct ResponseError
@@ -354,8 +357,27 @@ namespace
 LanguageServer::LanguageServer(function<void(const JsonValue&)> send) : _send(std::move(send)) {}
 
 void
-LanguageServer::handle(const JsonValue& message)
+LanguageServer::handle(string_view content)
 {
+    JsonValue message;
+    try
+    {
+        message = JsonValue::parse(content);
+    }
+    catch (const runtime_error& ex)
+    {
+        // The id of a message that can't be parsed is unknown, so JSON-RPC has the response carry a null id.
+        JsonObject error{{"code", ParseError}, {"message", ex.what()}};
+        _send(JsonObject{{"jsonrpc", "2.0"}, {"id", nullptr}, {"error", error}});
+        return;
+    }
+
+    // A message with no method is a response. The server sends no requests, so it expects none.
+    if (message["method"].isNull())
+    {
+        return;
+    }
+
     const string& method = message["method"].asString();
     const JsonValue& id = message["id"];
     if (id.isNull())
@@ -365,24 +387,17 @@ LanguageServer::handle(const JsonValue& message)
     }
 
     JsonObject response{{"jsonrpc", "2.0"}, {"id", id}};
-    if (_shutdown)
+    try
     {
-        response["error"] = JsonObject{{"code", InvalidRequest}, {"message", "the server is shutting down"}};
+        response["result"] = handleRequest(method, message["params"]);
     }
-    else
+    catch (const ResponseError& error)
     {
-        try
-        {
-            response["result"] = handleRequest(method, message["params"]);
-        }
-        catch (const ResponseError& error)
-        {
-            response["error"] = JsonObject{{"code", error.code}, {"message", error.message}};
-        }
-        catch (const exception& ex)
-        {
-            response["error"] = JsonObject{{"code", InternalError}, {"message", ex.what()}};
-        }
+        response["error"] = JsonObject{{"code", error.code}, {"message", error.message}};
+    }
+    catch (const exception& ex)
+    {
+        response["error"] = JsonObject{{"code", InternalError}, {"message", ex.what()}};
     }
     _send(response);
 }
@@ -390,8 +405,13 @@ LanguageServer::handle(const JsonValue& message)
 JsonValue
 LanguageServer::handleRequest(const string& method, const JsonValue& params)
 {
+    if (_state == State::ShutDown)
+    {
+        throw ResponseError{InvalidRequest, "the server is shutting down"};
+    }
     if (method == "initialize")
     {
+        _state = State::Running;
         for (const auto& directory : params["initializationOptions"]["includeDirectories"].asArray())
         {
             _includeDirectories.push_back(directory.asString());
@@ -401,9 +421,13 @@ LanguageServer::handleRequest(const string& method, const JsonValue& params)
         JsonObject serverInfo{{"name", "ice-language-server"}, {"version", ICE_LANGUAGE_SERVER_VERSION}};
         return JsonObject{{"capabilities", capabilities}, {"serverInfo", serverInfo}};
     }
+    if (_state == State::NotInitialized)
+    {
+        throw ResponseError{ServerNotInitialized, "the server is not initialized"};
+    }
     if (method == "shutdown")
     {
-        _shutdown = true;
+        _state = State::ShutDown;
         return nullptr;
     }
     if (method == "textDocument/hover")
@@ -431,12 +455,19 @@ LanguageServer::handleRequest(const string& method, const JsonValue& params)
 void
 LanguageServer::handleNotification(const string& method, const JsonValue& params)
 {
-    const string& uri = params["textDocument"]["uri"].asString();
     if (method == "exit")
     {
-        _exitCode = _shutdown ? 0 : 1;
+        _exitCode = _state == State::ShutDown ? 0 : 1;
+        return;
     }
-    else if (method == "textDocument/didOpen" || method == "textDocument/didSave")
+    // The protocol has a server drop every other notification that arrives before 'initialize'.
+    if (_state == State::NotInitialized)
+    {
+        return;
+    }
+
+    const string& uri = params["textDocument"]["uri"].asString();
+    if (method == "textDocument/didOpen" || method == "textDocument/didSave")
     {
         compile(uri);
     }
