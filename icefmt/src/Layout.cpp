@@ -137,9 +137,11 @@ namespace
         }
 
         // Returns the rendered text with the suffixes of consecutive lines in one column, one space after the longest
-        // code of those lines, as gofmt aligns trailing comments.
+        // code of those lines, as gofmt aligns trailing comments. A line whose code is wider than the line width is
+        // left out, because its neighbors would take as many spaces as it is wide.
         [[nodiscard]] string alignSuffixes() const
         {
+            auto isWide = [](const LineSuffix& suffix) { return suffix.codeColumns > lineWidth; };
             string aligned;
             size_t copied = 0;
             size_t first = 0;
@@ -147,7 +149,8 @@ namespace
             {
                 int codeColumns = _suffixes[first].codeColumns;
                 size_t last = first + 1;
-                while (last < _suffixes.size() && _suffixes[last].line == _suffixes[last - 1].line + 1)
+                while (last < _suffixes.size() && _suffixes[last].line == _suffixes[last - 1].line + 1 &&
+                       !isWide(_suffixes[last - 1]) && !isWide(_suffixes[last]))
                 {
                     codeColumns = max(codeColumns, _suffixes[last].codeColumns);
                     last++;

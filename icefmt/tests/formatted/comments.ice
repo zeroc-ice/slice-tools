@@ -20,6 +20,14 @@ module Demo
         int x;                                                                   // Comments line up even when that takes a line past 120 columns.
     }
 
+    struct Notice
+    {
+        int id; // Before
+        string notice = "This string literal makes its line wider than 120 columns, and icefmt never breaks a string literal."; // A line wider than 120 columns keeps its comment, and the comments around it line up without it.
+        int copies;  // After
+        bool urgent; // After
+    }
+
     /* A block comment keeps the indentation
        of its lines relative to the first one.
 
