@@ -80,6 +80,13 @@ add_test(NAME carriage-return COMMAND icefmt --check "${output}/carriage-return.
 set_tests_properties(carriage-return PROPERTIES
     PASS_REGULAR_EXPRESSION "carriage-return\\.ice:3: blanks after the backslash that ends the line")
 
+# More than 32 nested modules are refused, because the parser and the formatter recurse into each one.
+string(REPEAT "module M { " 33 modules)
+string(REPEAT "}" 33 braces)
+file(WRITE "${output}/nested.ice" "${modules}${braces}\n")
+add_test(NAME nested COMMAND icefmt --check "${output}/nested.ice")
+set_tests_properties(nested PROPERTIES PASS_REGULAR_EXPRESSION "nested\\.ice:1: more than 32 nested modules")
+
 # On Windows, a file name can hold characters that the code page of the process doesn't have.
 add_test(NAME format-wide-name COMMAND "${CMAKE_COMMAND}"
     -DICEFMT=$<TARGET_FILE:icefmt>

@@ -30,6 +30,9 @@ namespace
         TokenKind::Object,
         TokenKind::Value};
 
+    // The parser and the formatter recurse into each nested module, and enough of them would overflow the stack.
+    constexpr int maxModuleDepth = 32;
+
     bool isTrivia(TokenKind kind)
     {
         return kind == TokenKind::LineComment || kind == TokenKind::BlockComment ||
@@ -468,9 +471,16 @@ namespace
         // moduleDefinition := 'module' scopedName '{' definition* '}' ';'?
         void moduleDefinition(Node& contained)
         {
+            if (_moduleDepth == maxModuleDepth)
+            {
+                throw SyntaxError{current().line, "more than " + to_string(maxModuleDepth) + " nested modules"};
+            }
+
             take(contained);
             scopedName(contained);
+            ++_moduleDepth;
             body(contained, [this] { return definition(); });
+            --_moduleDepth;
         }
 
         // classDefinition := 'class' name ';'
@@ -770,6 +780,9 @@ namespace
 
         vector<Token> _tokens;
         size_t _next = 0;
+
+        // The number of modules that enclose the current token.
+        int _moduleDepth = 0;
     };
 }
 
