@@ -59,12 +59,6 @@ const stopLanguageServers = async () => {
   iceClient = undefined;
 };
 
-const restartIceClient = async (context: ExtensionContext) => {
-  await iceClient?.stop();
-  iceClient = undefined;
-  await startIceClient(context);
-};
-
 const restartLanguageServer = async (context: ExtensionContext) => {
   await stopLanguageServers();
   await startLanguageServer(context);
@@ -80,34 +74,14 @@ const startIceClient = async (context: ExtensionContext) => {
       throw new Error("ICE_SERVER_PATH must be set.");
     }
 
-    // The Slice files of Ice, such as Ice/Identity.ice, packaged with the extension.
-    const builtInDirectories: string[] = [];
+    // The Ice language server asks for the 'slice.ice.includeDirectories' setting itself. These directories are
+    // searched after the ones in that setting.
+    const includeDirectories: string[] = [];
     if (isProduction) {
       serverPath = context.extensionPath + `${serverPath}${targetTriple()}/release`;
-      builtInDirectories.push(path.join(context.extensionPath, "ice", "slice"));
+      // The Slice files of Ice, such as Ice/Identity.ice, packaged with the extension.
+      includeDirectories.push(path.join(context.extensionPath, "ice", "slice"));
     }
-
-    // The Ice language server reads the include directories when it starts. Each workspace folder has its own, and
-    // relative ones are resolved against that folder.
-    const workspaceFolders = (workspace.workspaceFolders ?? []).map((folder) => ({
-      uri: folder.uri.toString(),
-      includeDirectories: [
-        ...workspace
-          .getConfiguration("slice.ice", folder.uri)
-          .get<string[]>("includeDirectories", [])
-          .map((directory) => path.resolve(folder.uri.fsPath, directory)),
-        ...builtInDirectories,
-      ],
-    }));
-
-    // A file outside every workspace folder has no folder to resolve a relative directory against.
-    const includeDirectories = [
-      ...workspace
-        .getConfiguration("slice.ice")
-        .get<string[]>("includeDirectories", [])
-        .filter((directory) => path.isAbsolute(directory)),
-      ...builtInDirectories,
-    ];
 
     const ext = process.platform === "win32" ? ".exe" : "";
     const command = path.join(serverPath, `ice-language-server${ext}`);
@@ -125,7 +99,7 @@ const startIceClient = async (context: ExtensionContext) => {
         documentSelector: [{ scheme: "file", language: "ice" }],
         outputChannel: traceOutputChannel,
         revealOutputChannelOn: RevealOutputChannelOn.Never,
-        initializationOptions: { includeDirectories, workspaceFolders },
+        initializationOptions: { includeDirectories },
       }
     );
     await iceClient.start();
@@ -178,7 +152,10 @@ const handleConfigurationChanges = (context: ExtensionContext): Disposable => {
         event.affectsConfiguration("slice.ice") &&
         enableLanguageServer
       ) {
-        await restartIceClient(context);
+        // The Ice language server then asks for the settings it uses.
+        await iceClient?.sendNotification("workspace/didChangeConfiguration", {
+          settings: null,
+        });
       }
     }
   });
@@ -192,14 +169,6 @@ export async function activate(context: ExtensionContext) {
   traceOutputChannel.info("Activating extension...");
 
   context.subscriptions.push(handleConfigurationChanges(context));
-  // The Ice language server reads the workspace folders when it starts.
-  context.subscriptions.push(
-    workspace.onDidChangeWorkspaceFolders(async () => {
-      if (iceClient) {
-        await restartIceClient(context);
-      }
-    })
-  );
   traceOutputChannel.info("Successfully registered extension listeners.");
 
   const isLanguageServerEnabled = workspace.getConfiguration("slice").get<boolean>("languageServer.enabled");

@@ -471,6 +471,13 @@ JsonValue::operator[](string_view key) const
     return null;
 }
 
+bool
+JsonValue::asBool() const
+{
+    const auto* b = get_if<bool>(&_value);
+    return b && *b;
+}
+
 const string&
 JsonValue::asString() const
 {

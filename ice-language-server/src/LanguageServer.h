@@ -90,10 +90,28 @@ namespace IceLanguageServer
         /// @param uri The document's URI.
         [[nodiscard]] const std::vector<std::string>& includeDirectories(std::string_view uri) const;
 
+        /// Asks the client for the 'slice.ice.includeDirectories' setting of each workspace folder.
+        void requestConfiguration();
+
+        /// Applies the client's response to the latest configuration request, then compiles every open document.
+        /// @param settings The value of the setting for each workspace folder, then its value outside every workspace
+        /// folder.
+        void applyConfiguration(const JsonArray& settings);
+
+        // The directories the client gave at startup. They are searched after the configured ones.
+        std::vector<std::string> _builtInIncludeDirectories;
+
         std::vector<WorkspaceFolder> _workspaceFolders;
 
         // The directories that '#include' searches in a document outside every workspace folder.
         std::vector<std::string> _includeDirectories;
+
+        // Whether the client answers 'workspace/configuration' requests.
+        bool _clientHasConfiguration{false};
+
+        // The id of the latest configuration request. It asked about the workspace folders as they are now, in order.
+        int _configurationRequestId{0};
+
         std::map<std::string, Document> _documents;
         State _state{State::NotInitialized};
         std::optional<int> _exitCode;

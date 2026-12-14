@@ -40,6 +40,9 @@ namespace IceLanguageServer
         /// Returns the member named @p key, or null if this isn't an object or has no such member.
         const JsonValue& operator[](std::string_view key) const;
 
+        /// Returns the boolean, or false if this isn't a boolean.
+        [[nodiscard]] bool asBool() const;
+
         /// Returns the string, or an empty string if this isn't a string.
         [[nodiscard]] const std::string& asString() const;
 

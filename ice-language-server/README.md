@@ -10,17 +10,16 @@ hover text, and definitions don't reflect unsaved changes. Formatting works on t
 
 ## Configuration
 
-The client gives the directories that `#include` searches in the `initializationOptions` of the `initialize` request.
-Each workspace folder has its own directories, which apply to the documents in that folder. `includeDirectories` applies
-to a document outside every workspace folder.
+The `slice.ice.includeDirectories` setting lists the directories that `#include` searches. The server reads it with a
+`workspace/configuration` request for each workspace folder, and a folder's value applies to the documents in that
+folder. A relative directory is resolved against its workspace folder. The server reads the setting again when the
+client sends a `workspace/didChangeConfiguration` or `workspace/didChangeWorkspaceFolders` notification.
+
+The client can also give directories in the `initializationOptions` of the `initialize` request. They are searched
+after the ones in the setting:
 
 ```json
-{
-  "includeDirectories": ["/path/to/ice/slice"],
-  "workspaceFolders": [
-    { "uri": "file:///path/to/project", "includeDirectories": ["/path/to/project/slice", "/path/to/ice/slice"] }
-  ]
-}
+{ "includeDirectories": ["/path/to/ice/slice"] }
 ```
 
 ## Building

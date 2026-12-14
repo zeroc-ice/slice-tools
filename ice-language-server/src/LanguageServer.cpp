@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <set>
 #include <stdexcept>
@@ -377,9 +378,14 @@ LanguageServer::handle(string_view content)
         return;
     }
 
-    // A message with no method is a response. The server sends no requests, so it expects none.
+    // A message with no method is a response. The server's only requests are for its configuration, and only the
+    // response to the latest one counts.
     if (message["method"].isNull())
     {
+        if (_configurationRequestId != 0 && message["id"].asInt() == _configurationRequestId)
+        {
+            applyConfiguration(message["result"].asArray());
+        }
         return;
     }
 
@@ -417,26 +423,26 @@ LanguageServer::handleRequest(const string& method, const JsonValue& params)
     if (method == "initialize")
     {
         _state = State::Running;
-        const JsonValue& options = params["initializationOptions"];
-        for (const auto& directory : options["includeDirectories"].asArray())
+        for (const auto& directory : params["initializationOptions"]["includeDirectories"].asArray())
         {
-            _includeDirectories.push_back(directory.asString());
+            _builtInIncludeDirectories.push_back(directory.asString());
         }
-        for (const auto& folder : options["workspaceFolders"].asArray())
+        // Until the client gives its settings, only the built-in directories are searched.
+        _includeDirectories = _builtInIncludeDirectories;
+        for (const auto& folder : params["workspaceFolders"].asArray())
         {
-            WorkspaceFolder workspaceFolder{.uri = folder["uri"].asString(), .includeDirectories = {}};
-            for (const auto& directory : folder["includeDirectories"].asArray())
-            {
-                workspaceFolder.includeDirectories.push_back(directory.asString());
-            }
-            _workspaceFolders.push_back(std::move(workspaceFolder));
+            _workspaceFolders.push_back({folder["uri"].asString(), _builtInIncludeDirectories});
         }
+        _clientHasConfiguration = params["capabilities"]["workspace"]["configuration"].asBool();
+
         JsonObject sync{{"openClose", true}, {"change", SyncFull}, {"save", true}};
+        JsonObject workspaceFolders{{"supported", true}, {"changeNotifications", true}};
         JsonObject capabilities{
             {"textDocumentSync", sync},
             {"hoverProvider", true},
             {"definitionProvider", true},
-            {"documentFormattingProvider", true}};
+            {"documentFormattingProvider", true},
+            {"workspace", JsonObject{{"workspaceFolders", workspaceFolders}}}};
         JsonObject serverInfo{{"name", "ice-language-server"}, {"version", ICE_LANGUAGE_SERVER_VERSION}};
         return JsonObject{{"capabilities", capabilities}, {"serverInfo", serverInfo}};
     }
@@ -493,6 +499,27 @@ LanguageServer::handleNotification(const string& method, const JsonValue& params
     {
         JsonObject message{{"type", MessageInfo}, {"message", "Ice Language Server has fully initialized."}};
         _send(JsonObject{{"jsonrpc", "2.0"}, {"method", "window/logMessage"}, {"params", message}});
+        requestConfiguration();
+        return;
+    }
+    if (method == "workspace/didChangeConfiguration")
+    {
+        requestConfiguration();
+        return;
+    }
+    if (method == "workspace/didChangeWorkspaceFolders")
+    {
+        for (const auto& removed : params["event"]["removed"].asArray())
+        {
+            erase_if(
+                _workspaceFolders,
+                [&removed](const WorkspaceFolder& folder) { return folder.uri == removed["uri"].asString(); });
+        }
+        for (const auto& added : params["event"]["added"].asArray())
+        {
+            _workspaceFolders.push_back({added["uri"].asString(), _builtInIncludeDirectories});
+        }
+        requestConfiguration();
         return;
     }
 
@@ -727,8 +754,6 @@ LanguageServer::findDefinition(const JsonValue& params) const
     return nullptr;
 }
 
-// Returns the edits that format the document @p uri: none when it is already formatted, and otherwise one edit that
-// replaces its whole text.
 const vector<string>&
 LanguageServer::includeDirectories(string_view uri) const
 {
@@ -745,6 +770,75 @@ LanguageServer::includeDirectories(string_view uri) const
     return innermost ? innermost->includeDirectories : _includeDirectories;
 }
 
+void
+LanguageServer::requestConfiguration()
+{
+    if (!_clientHasConfiguration)
+    {
+        return;
+    }
+
+    constexpr const char* section = "slice.ice.includeDirectories";
+    JsonArray items;
+    for (const auto& folder : _workspaceFolders)
+    {
+        items.emplace_back(JsonObject{{"scopeUri", folder.uri}, {"section", section}});
+    }
+    items.emplace_back(JsonObject{{"section", section}});
+
+    _send(JsonObject{
+        {"jsonrpc", "2.0"},
+        {"id", ++_configurationRequestId},
+        {"method", "workspace/configuration"},
+        {"params", JsonObject{{"items", std::move(items)}}}});
+}
+
+void
+LanguageServer::applyConfiguration(const JsonArray& settings)
+{
+    if (settings.size() != _workspaceFolders.size() + 1)
+    {
+        return;
+    }
+
+    // A relative directory is resolved against its workspace folder.
+    for (size_t i = 0; i < _workspaceFolders.size(); ++i)
+    {
+        WorkspaceFolder& folder = _workspaceFolders[i];
+        filesystem::path folderPath{uriToPath(folder.uri)};
+        folder.includeDirectories.clear();
+        for (const auto& directory : settings[i].asArray())
+        {
+            folder.includeDirectories.push_back((folderPath / directory.asString()).lexically_normal().string());
+        }
+        folder.includeDirectories.insert(
+            folder.includeDirectories.end(),
+            _builtInIncludeDirectories.begin(),
+            _builtInIncludeDirectories.end());
+    }
+
+    // Outside every workspace folder, there is no folder to resolve a relative directory against.
+    _includeDirectories.clear();
+    for (const auto& directory : settings.back().asArray())
+    {
+        if (filesystem::path{directory.asString()}.is_absolute())
+        {
+            _includeDirectories.push_back(directory.asString());
+        }
+    }
+    _includeDirectories.insert(
+        _includeDirectories.end(),
+        _builtInIncludeDirectories.begin(),
+        _builtInIncludeDirectories.end());
+
+    for (const auto& [uri, _] : _documents)
+    {
+        compile(uri);
+    }
+}
+
+// Returns the edits that format the document @p uri: none when it is already formatted, and otherwise one edit that
+// replaces its whole text.
 JsonValue
 LanguageServer::format(const string& uri) const
 {
