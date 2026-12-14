@@ -383,7 +383,7 @@ namespace
                     pos++;
                     while (pos < text.size() && text[pos] != '"')
                     {
-                        pos += text[pos] == '\\' ? 2 : 1;
+                        pos += text[pos] == '\\' ? size_t{2} : size_t{1};
                     }
                     pos++;
                 }
