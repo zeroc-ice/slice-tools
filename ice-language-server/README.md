@@ -10,10 +10,17 @@ hover text, and definitions don't reflect unsaved changes. Formatting works on t
 
 ## Configuration
 
-The client gives the directories that `#include` searches in the `initializationOptions` of the `initialize` request:
+The client gives the directories that `#include` searches in the `initializationOptions` of the `initialize` request.
+Each workspace folder has its own directories, which apply to the documents in that folder. `includeDirectories` applies
+to a document outside every workspace folder.
 
 ```json
-{ "includeDirectories": ["/path/to/ice/slice"] }
+{
+  "includeDirectories": ["/path/to/ice/slice"],
+  "workspaceFolders": [
+    { "uri": "file:///path/to/project", "includeDirectories": ["/path/to/project/slice", "/path/to/ice/slice"] }
+  ]
+}
 ```
 
 ## Building

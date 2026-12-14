@@ -30,7 +30,7 @@ The language servers that ship with this extension can be configured with the fo
 - `slice.languageServer.enabled`: A boolean indicating whether the servers should be enabled. Defaults to `true`.
 
 - `slice.ice.includeDirectories`: An array of the directories that `#include` directives in `.ice` files search.
-Relative paths are resolved against the first workspace folder.
+Each workspace folder can have its own value, and relative paths are resolved against that folder.
 The Slice files of Ice, such as `Ice/Identity.ice`, are always found.
 
 - `slice.configurations`: An array of configuration sets (independent groups of Slice files).

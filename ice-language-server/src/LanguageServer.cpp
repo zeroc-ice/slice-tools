@@ -417,9 +417,19 @@ LanguageServer::handleRequest(const string& method, const JsonValue& params)
     if (method == "initialize")
     {
         _state = State::Running;
-        for (const auto& directory : params["initializationOptions"]["includeDirectories"].asArray())
+        const JsonValue& options = params["initializationOptions"];
+        for (const auto& directory : options["includeDirectories"].asArray())
         {
             _includeDirectories.push_back(directory.asString());
+        }
+        for (const auto& folder : options["workspaceFolders"].asArray())
+        {
+            WorkspaceFolder workspaceFolder{.uri = folder["uri"].asString(), .includeDirectories = {}};
+            for (const auto& directory : folder["includeDirectories"].asArray())
+            {
+                workspaceFolder.includeDirectories.push_back(directory.asString());
+            }
+            _workspaceFolders.push_back(std::move(workspaceFolder));
         }
         JsonObject sync{{"openClose", true}, {"change", SyncFull}, {"save", true}};
         JsonObject capabilities{
@@ -527,9 +537,10 @@ LanguageServer::compile(const string& uri)
     Document document;
     try
     {
+        const vector<string>& directories = includeDirectories(uri);
         vector<string> args;
-        args.reserve(_includeDirectories.size());
-        for (const auto& directory : _includeDirectories)
+        args.reserve(directories.size());
+        for (const auto& directory : directories)
         {
             args.push_back("-I" + Preprocessor::normalizeIncludePath(directory));
         }
@@ -718,6 +729,22 @@ LanguageServer::findDefinition(const JsonValue& params) const
 
 // Returns the edits that format the document @p uri: none when it is already formatted, and otherwise one edit that
 // replaces its whole text.
+const vector<string>&
+LanguageServer::includeDirectories(string_view uri) const
+{
+    // Workspace folders can be nested, and the innermost one that holds the document wins.
+    const WorkspaceFolder* innermost = nullptr;
+    for (const auto& folder : _workspaceFolders)
+    {
+        bool holds = uri.starts_with(folder.uri) && uri.substr(folder.uri.size()).starts_with('/');
+        if (holds && (!innermost || folder.uri.size() > innermost->uri.size()))
+        {
+            innermost = &folder;
+        }
+    }
+    return innermost ? innermost->includeDirectories : _includeDirectories;
+}
+
 JsonValue
 LanguageServer::format(const string& uri) const
 {

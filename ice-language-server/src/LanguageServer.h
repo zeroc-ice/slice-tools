@@ -75,6 +75,24 @@ namespace IceLanguageServer
         [[nodiscard]] JsonValue format(const std::string& uri) const;
 
         std::function<void(const JsonValue&)> _send;
+
+        /// A workspace folder of the client.
+        struct WorkspaceFolder
+        {
+            /// The folder's URI.
+            std::string uri;
+
+            /// The directories that '#include' searches in the folder's documents.
+            std::vector<std::string> includeDirectories;
+        };
+
+        /// Returns the directories that '#include' searches in a document.
+        /// @param uri The document's URI.
+        [[nodiscard]] const std::vector<std::string>& includeDirectories(std::string_view uri) const;
+
+        std::vector<WorkspaceFolder> _workspaceFolders;
+
+        // The directories that '#include' searches in a document outside every workspace folder.
         std::vector<std::string> _includeDirectories;
         std::map<std::string, Document> _documents;
         State _state{State::NotInitialized};

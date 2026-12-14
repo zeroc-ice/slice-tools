@@ -95,7 +95,8 @@
             "type": "string"
           },
           "default": [],
-          "description": "Directories searched for the files that .ice files include. Relative paths are resolved against the first workspace folder."
+          "scope": "resource",
+          "description": "Directories searched for the files that .ice files include. Each workspace folder can have its own value, and relative paths are resolved against that folder."
         },
         "slice.languageServer.enabled": {
           "type": "boolean",
