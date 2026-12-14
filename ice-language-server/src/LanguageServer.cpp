@@ -493,7 +493,11 @@ LanguageServer::handleNotification(const string& method, const JsonValue& params
     }
     else if (method == "textDocument/didSave")
     {
-        compile(uri);
+        // Other open documents can include the saved file, so every open document is compiled again.
+        for (const auto& [openUri, _] : _documents)
+        {
+            compile(openUri);
+        }
     }
     else if (method == "textDocument/didClose")
     {
