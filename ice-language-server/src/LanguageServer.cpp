@@ -336,13 +336,14 @@ namespace
             {"end", position(lastLine, character(lastText, span.lastColumn))}};
     }
 
-    // Returns the possibly scoped identifier, such as 'Ice::Identity', around @p character.
+    // Returns the identifier at @p character with the scopes before it: 'Ice::Identity' on 'Identity' in
+    // 'Ice::Identity', and 'Ice' on 'Ice'.
     string identifierAt(string_view line, int character)
     {
-        auto isIdentifierChar = [](char c) { return isalnum(static_cast<unsigned char>(c)) || c == '_' || c == ':'; };
+        auto isIdentifierChar = [](char c) { return isalnum(static_cast<unsigned char>(c)) || c == '_'; };
         size_t offset = utf16ToByteOffset(line, character);
         size_t start = offset;
-        while (start > 0 && isIdentifierChar(line[start - 1]))
+        while (start > 0 && (isIdentifierChar(line[start - 1]) || line[start - 1] == ':'))
         {
             start--;
         }
