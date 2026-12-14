@@ -336,6 +336,99 @@ namespace
             {"end", position(lastLine, character(lastText, span.lastColumn))}};
     }
 
+    // Returns the scope, such as '::Ice', that encloses the byte at @p offset of line @p line, from the braces in the
+    // text before it.
+    string enclosingScope(const vector<string>& lines, size_t line, size_t offset)
+    {
+        static const set<string_view> scopeKeywords{"module", "class", "interface", "struct", "exception", "enum"};
+        auto isNameChar = [](char c) { return isalnum(static_cast<unsigned char>(c)) || c == '_' || c == ':'; };
+
+        vector<string> scopes;
+        string name;
+        bool nameIsNext = false;
+        bool inComment = false;
+        for (size_t i = 0; i <= line && i < lines.size(); ++i)
+        {
+            string_view text = lines[i];
+            if (i == line)
+            {
+                text = text.substr(0, offset);
+            }
+            size_t pos = 0;
+            while (pos < text.size())
+            {
+                string_view rest = text.substr(pos);
+                if (inComment)
+                {
+                    size_t end = rest.find("*/");
+                    if (end == string_view::npos)
+                    {
+                        break;
+                    }
+                    inComment = false;
+                    pos += end + 2;
+                }
+                else if (rest.starts_with("//"))
+                {
+                    break;
+                }
+                else if (rest.starts_with("/*"))
+                {
+                    inComment = true;
+                    pos += 2;
+                }
+                else if (rest[0] == '"')
+                {
+                    // Skip a string literal, which can hold a brace.
+                    pos++;
+                    while (pos < text.size() && text[pos] != '"')
+                    {
+                        pos += text[pos] == '\\' ? 2 : 1;
+                    }
+                    pos++;
+                }
+                else if (isNameChar(rest[0]))
+                {
+                    size_t length = 1;
+                    while (length < rest.size() && isNameChar(rest[length]))
+                    {
+                        length++;
+                    }
+                    string_view word = rest.substr(0, length);
+                    if (nameIsNext)
+                    {
+                        name = word;
+                        nameIsNext = false;
+                    }
+                    else if (scopeKeywords.contains(word))
+                    {
+                        nameIsNext = true;
+                    }
+                    pos += length;
+                }
+                else
+                {
+                    if (rest[0] == '{')
+                    {
+                        scopes.push_back(name);
+                    }
+                    else if (rest[0] == '}' && !scopes.empty())
+                    {
+                        scopes.pop_back();
+                    }
+                    pos++;
+                }
+            }
+        }
+
+        string scope;
+        for (const auto& scopeName : scopes)
+        {
+            scope += "::" + scopeName;
+        }
+        return scope;
+    }
+
     // Returns the identifier at @p character with the scopes before it: 'Ice::Identity' on 'Identity' in
     // 'Ice::Identity', and 'Ice' on 'Ice'.
     string identifierAt(string_view line, int character)
@@ -694,8 +787,9 @@ LanguageServer::findDefinition(const JsonValue& params) const
     }
 
     const JsonValue& pos = params["position"];
-    string path = uriToPath(uri);
-    string identifier = identifierAt(lineText(readLines(path), pos["line"].asInt()), pos["character"].asInt());
+    vector<string> lines = readLines(uriToPath(uri));
+    string_view line = lineText(lines, pos["line"].asInt());
+    string identifier = identifierAt(line, pos["character"].asInt());
     if (identifier.empty() || identifier == "::")
     {
         return nullptr;
@@ -720,16 +814,11 @@ LanguageServer::findDefinition(const JsonValue& params) const
     }
 
     // The Slice compiler looks up a relative name such as 'Ice::Identity' in the scope around it, then in each
-    // enclosing scope. The scope around the identifier is taken from the last definition at or before its line.
-    string file = fullPath(path);
-    string scope;
-    for (const auto& definition : definitions)
-    {
-        if (definition.span.filename == file && definition.span.firstLine <= pos["line"].asInt() + 1)
-        {
-            scope = definition.scoped;
-        }
-    }
+    // enclosing scope.
+    string scope = enclosingScope(
+        lines,
+        static_cast<size_t>(pos["line"].asInt()),
+        utf16ToByteOffset(line, pos["character"].asInt()));
     while (true)
     {
         if (const Definition* definition = find(scope + "::" + identifier))
