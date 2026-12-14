@@ -762,7 +762,9 @@ LanguageServer::includeDirectories(string_view uri) const
     const WorkspaceFolder* innermost = nullptr;
     for (const auto& folder : _workspaceFolders)
     {
-        bool holds = uri.starts_with(folder.uri) && uri.substr(folder.uri.size()).starts_with('/');
+        // The URI of a root folder, such as 'file:///', ends with the slash that others need after them.
+        bool holds = uri.starts_with(folder.uri) &&
+                     (folder.uri.ends_with('/') || uri.substr(folder.uri.size()).starts_with('/'));
         if (holds && (!innermost || folder.uri.size() > innermost->uri.size()))
         {
             innermost = &folder;
