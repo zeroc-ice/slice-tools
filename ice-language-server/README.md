@@ -12,7 +12,8 @@ The server also indexes the definitions of every `.ice` file in the workspace fo
 directories and in `node_modules`. Hover and Go to Definition use the index for a name that the file and the files it
 includes don't define, such as a forward-declared interface. When several files define the name, the definition in the
 file that shares the most directories with the current one is used. The server updates the index when a file is saved,
-and when the client sends a `workspace/didChangeWatchedFiles` notification.
+and when the client sends a `workspace/didChangeWatchedFiles` notification. It rebuilds the index when a lookup finds a
+definition in a file that no longer exists, as after a directory is deleted or renamed.
 
 ## Configuration
 

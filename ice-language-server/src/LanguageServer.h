@@ -88,7 +88,13 @@ namespace IceLanguageServer
 
         void close(const std::string& uri);
         void publishDiagnostics(const std::string& uri);
-        [[nodiscard]] const Definition* findDefinition(const JsonValue& params) const;
+        [[nodiscard]] const Definition* findDefinition(const JsonValue& params);
+
+        /// Returns the indexed definition of the first of several scoped names that the index holds, or null.
+        /// @param names The scoped names, in the order to look them up.
+        /// @param documentPath The path of the document that refers to the name.
+        [[nodiscard]] const Definition*
+        findInIndex(const std::vector<std::string>& names, const std::string& documentPath) const;
         [[nodiscard]] JsonValue format(const std::string& uri) const;
 
         std::function<void(const JsonValue&)> _send;

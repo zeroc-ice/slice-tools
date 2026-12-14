@@ -908,7 +908,7 @@ LanguageServer::publishDiagnostics(const string& uri)
 }
 
 const LanguageServer::Definition*
-LanguageServer::findDefinition(const JsonValue& params) const
+LanguageServer::findDefinition(const JsonValue& params)
 {
     const string& uri = params["textDocument"]["uri"].asString();
     auto document = _documents.find(uri);
@@ -970,18 +970,51 @@ LanguageServer::findDefinition(const JsonValue& params) const
         return found;
     }
 
-    // Then the other files of the workspace. Several can define the same name, as test directories do, and the one
-    // that shares the most directories with the document wins.
-    filesystem::path documentPath{uriToPath(uri)};
-    for (const auto& candidate : candidates)
+    // Then the other files of the workspace.
+    string documentPath = uriToPath(uri);
+    const Definition* indexed = findInIndex(candidates, documentPath);
+    if (indexed && !filesystem::exists(indexed->span.filename))
     {
+        // The client doesn't report the files of a directory that is deleted or renamed, so the index is rebuilt
+        // when it names a file that is gone.
+        indexWorkspace();
+        indexed = findInIndex(candidates, documentPath);
+    }
+    if (indexed)
+    {
+        return indexed;
+    }
+    if (found || identifier.starts_with("::"))
+    {
+        return found;
+    }
+
+    // Last, match on the trailing scopes, which finds an enumerator from outside its enumeration.
+    string suffix = "::" + identifier;
+    for (const auto& definition : definitions)
+    {
+        if (definition.scoped.ends_with(suffix))
+        {
+            return &definition;
+        }
+    }
+    return nullptr;
+}
+
+const LanguageServer::Definition*
+LanguageServer::findInIndex(const vector<string>& names, const string& documentPath) const
+{
+    for (const auto& name : names)
+    {
+        // Several files can define the same name, as test directories do, and the one that shares the most
+        // directories with the document wins.
         const Definition* nearest = nullptr;
         size_t nearestShared = 0;
         for (const auto& [file, fileDefinitions] : _index)
         {
             for (const auto& definition : fileDefinitions)
             {
-                if (definition.scoped != candidate)
+                if (definition.scoped != name)
                 {
                     continue;
                 }
@@ -996,20 +1029,6 @@ LanguageServer::findDefinition(const JsonValue& params) const
         if (nearest)
         {
             return nearest;
-        }
-    }
-    if (found || identifier.starts_with("::"))
-    {
-        return found;
-    }
-
-    // Last, match on the trailing scopes, which finds an enumerator from outside its enumeration.
-    string suffix = "::" + identifier;
-    for (const auto& definition : definitions)
-    {
-        if (definition.scoped.ends_with(suffix))
-        {
-            return &definition;
         }
     }
     return nullptr;
