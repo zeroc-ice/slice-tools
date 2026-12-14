@@ -194,6 +194,17 @@ namespace
     // '.git', and installed packages hold copies of other projects' files.
     bool isUnindexedDirectory(string_view name) { return name.starts_with('.') || name == "node_modules"; }
 
+    // Converts a UTF-8 path to a filesystem path. On Windows, a filesystem path built from a narrow string takes it
+    // to be in the system code page.
+    filesystem::path toFilesystemPath(const string& path) { return IceInternal::streamFilename(path); }
+
+    // Converts a filesystem path to a UTF-8 path.
+    string toUtf8Path(const filesystem::path& path)
+    {
+        u8string utf8 = path.u8string();
+        return {utf8.begin(), utf8.end()};
+    }
+
     // Returns how many leading directories the files @p a and @p b share.
     size_t sharedDirectories(const filesystem::path& a, const filesystem::path& b)
     {
@@ -840,12 +851,12 @@ LanguageServer::indexWorkspace()
     {
         error_code error;
         filesystem::recursive_directory_iterator entry{
-            uriToPath(folder.uri),
+            toFilesystemPath(uriToPath(folder.uri)),
             filesystem::directory_options::skip_permission_denied,
             error};
         for (; !error && entry != filesystem::recursive_directory_iterator{}; entry.increment(error))
         {
-            string name = entry->path().filename().string();
+            string name = toUtf8Path(entry->path().filename());
             // A broken symbolic link is no directory, and the walk goes on.
             error_code ignored;
             if (entry->is_directory(ignored))
@@ -857,7 +868,7 @@ LanguageServer::indexWorkspace()
             }
             else if (name.ends_with(".ice"))
             {
-                indexFile(pathToUri(entry->path().string()));
+                indexFile(pathToUri(toUtf8Path(entry->path())));
             }
         }
     }
@@ -977,7 +988,7 @@ LanguageServer::findDefinition(const JsonValue& params)
     }
     string documentPath = uriToPath(uri);
     const Definition* indexed = findInIndex(candidates, documentPath);
-    if (indexed && !filesystem::exists(indexed->span.filename))
+    if (indexed && !filesystem::exists(toFilesystemPath(indexed->span.filename)))
     {
         // The client doesn't report the files of a directory that is deleted or renamed, so the index is rebuilt
         // when it names a file that is gone.
@@ -1020,6 +1031,7 @@ LanguageServer::findDefinition(const JsonValue& params)
 const LanguageServer::Definition*
 LanguageServer::findInIndex(const vector<string>& names, const string& documentPath) const
 {
+    filesystem::path document = toFilesystemPath(documentPath);
     for (const auto& name : names)
     {
         // Several files can define the same name, as test directories do, and the one that shares the most
@@ -1034,7 +1046,7 @@ LanguageServer::findInIndex(const vector<string>& names, const string& documentP
                 {
                     continue;
                 }
-                size_t shared = sharedDirectories(documentPath, file);
+                size_t shared = sharedDirectories(document, toFilesystemPath(file));
                 if (!nearest || shared > nearestShared)
                 {
                     nearest = &definition;
@@ -1112,11 +1124,12 @@ LanguageServer::applyConfiguration(const JsonArray& settings)
     for (size_t i = 0; i < _workspaceFolders.size(); ++i)
     {
         WorkspaceFolder& folder = _workspaceFolders[i];
-        filesystem::path folderPath{uriToPath(folder.uri)};
+        filesystem::path folderPath = toFilesystemPath(uriToPath(folder.uri));
         folder.includeDirectories.clear();
         for (const auto& directory : settings[i].asArray())
         {
-            folder.includeDirectories.push_back((folderPath / directory.asString()).lexically_normal().string());
+            filesystem::path directoryPath = folderPath / toFilesystemPath(directory.asString());
+            folder.includeDirectories.push_back(toUtf8Path(directoryPath.lexically_normal()));
         }
         folder.includeDirectories.insert(
             folder.includeDirectories.end(),
@@ -1128,7 +1141,7 @@ LanguageServer::applyConfiguration(const JsonArray& settings)
     _includeDirectories.clear();
     for (const auto& directory : settings.back().asArray())
     {
-        if (filesystem::path{directory.asString()}.is_absolute())
+        if (toFilesystemPath(directory.asString()).is_absolute())
         {
             _includeDirectories.push_back(directory.asString());
         }
