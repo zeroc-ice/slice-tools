@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 
@@ -38,6 +39,9 @@ namespace
 
     // The LSP MessageType value of an informational message.
     constexpr int MessageInfo = 3;
+
+    // The LSP FileChangeType value of a deleted file.
+    constexpr int FileDeleted = 3;
 
     // The LSP TextDocumentSyncKind value for a server that gets a document's whole text with each change.
     constexpr int SyncFull = 1;
@@ -135,6 +139,7 @@ namespace
             if (!p->definition())
             {
                 add(p);
+                definitions.back().isForwardDeclaration = true;
             }
         }
 
@@ -143,6 +148,7 @@ namespace
             if (!p->definition())
             {
                 add(p);
+                definitions.back().isForwardDeclaration = true;
             }
         }
 
@@ -183,6 +189,19 @@ namespace
             return true;
         }
     };
+
+    // Returns whether the index leaves out the files under a directory named @p name: hidden directories, such as
+    // '.git', and installed packages hold copies of other projects' files.
+    bool isUnindexedDirectory(string_view name) { return name.starts_with('.') || name == "node_modules"; }
+
+    // Returns how many leading directories the files @p a and @p b share.
+    size_t sharedDirectories(const filesystem::path& a, const filesystem::path& b)
+    {
+        filesystem::path aDirectory = a.parent_path();
+        filesystem::path bDirectory = b.parent_path();
+        auto mismatch = std::mismatch(aDirectory.begin(), aDirectory.end(), bDirectory.begin(), bDirectory.end());
+        return static_cast<size_t>(distance(aDirectory.begin(), mismatch.first));
+    }
 
     int hexValue(char c)
     {
@@ -618,6 +637,27 @@ LanguageServer::handleNotification(const string& method, const JsonValue& params
         requestConfiguration();
         return;
     }
+    if (method == "workspace/didChangeWatchedFiles")
+    {
+        for (const auto& change : params["changes"].asArray())
+        {
+            const string& changedUri = change["uri"].asString();
+            if (change["type"].asInt() == FileDeleted)
+            {
+                _index.erase(uriToPath(changedUri));
+            }
+            else
+            {
+                indexFile(changedUri);
+            }
+        }
+        // Open documents can include the files that changed.
+        for (const auto& [openUri, _] : _documents)
+        {
+            compile(openUri);
+        }
+        return;
+    }
     if (method == "workspace/didChangeWorkspaceFolders")
     {
         for (const auto& removed : params["event"]["removed"].asArray())
@@ -651,6 +691,7 @@ LanguageServer::handleNotification(const string& method, const JsonValue& params
     }
     else if (method == "textDocument/didSave")
     {
+        indexFile(uri);
         // Other open documents can include the saved file, so every open document is compiled again.
         for (const auto& [openUri, _] : _documents)
         {
@@ -664,15 +705,13 @@ LanguageServer::handleNotification(const string& method, const JsonValue& params
     // Other notifications, such as '$/cancelRequest', need no action.
 }
 
-void
-LanguageServer::compile(const string& uri)
+vector<LanguageServer::Definition>
+LanguageServer::definitionsOf(const string& uri, vector<Diagnostic>& diagnostics) const
 {
     string path = uriToPath(uri);
-
-    vector<Diagnostic> diagnostics;
     auto diagnosticHandler = [&diagnostics](const Diagnostic& diagnostic) { diagnostics.push_back(diagnostic); };
 
-    Document document;
+    vector<Definition> definitions;
     try
     {
         const vector<string>& directories = includeDirectories(uri);
@@ -702,7 +741,7 @@ LanguageServer::compile(const string& uri)
 
             DefinitionCollector collector;
             unit->visit(&collector);
-            document.definitions = std::move(collector.definitions);
+            definitions = std::move(collector.definitions);
             unit->destroy();
         }
     }
@@ -710,6 +749,17 @@ LanguageServer::compile(const string& uri)
     {
         diagnostics.push_back({Diagnostic::Severity::Error, SourceSpan{path}, ex.what()});
     }
+    return definitions;
+}
+
+void
+LanguageServer::compile(const string& uri)
+{
+    string path = uriToPath(uri);
+
+    vector<Diagnostic> diagnostics;
+    Document document;
+    document.definitions = definitionsOf(uri, diagnostics);
 
     // The parser reports the file it was given by its canonical path, which can differ from the editor's.
     string canonicalPath = fullPath(path);
@@ -746,6 +796,70 @@ LanguageServer::compile(const string& uri)
     for (const auto& fileUri : fileUris)
     {
         publishDiagnostics(fileUri);
+    }
+}
+
+void
+LanguageServer::indexFile(const string& uri)
+{
+    // The index holds the files of the workspace folders, as indexWorkspace finds them.
+    const WorkspaceFolder* folder = workspaceFolder(uri);
+    if (!folder)
+    {
+        return;
+    }
+    string_view directories = string_view{uri}.substr(folder->uri.size());
+    size_t lastSlash = directories.rfind('/');
+    directories = directories.substr(0, lastSlash == string_view::npos ? 0 : lastSlash);
+    for (auto directory : views::split(directories, '/'))
+    {
+        if (isUnindexedDirectory(string_view{directory.begin(), directory.end()}))
+        {
+            return;
+        }
+    }
+
+    string path = uriToPath(uri);
+    vector<Diagnostic> diagnostics;
+    vector<Definition> definitions = definitionsOf(uri, diagnostics);
+
+    // The files this one includes are indexed on their own, and a forward declaration isn't a definition.
+    string canonicalPath = fullPath(path);
+    erase_if(
+        definitions,
+        [&canonicalPath](const Definition& definition)
+        { return definition.isForwardDeclaration || definition.span.filename != canonicalPath; });
+    _index[path] = std::move(definitions);
+}
+
+void
+LanguageServer::indexWorkspace()
+{
+    _index.clear();
+    for (const auto& folder : _workspaceFolders)
+    {
+        error_code error;
+        filesystem::recursive_directory_iterator entry{
+            uriToPath(folder.uri),
+            filesystem::directory_options::skip_permission_denied,
+            error};
+        for (; !error && entry != filesystem::recursive_directory_iterator{}; entry.increment(error))
+        {
+            string name = entry->path().filename().string();
+            // A broken symbolic link is no directory, and the walk goes on.
+            error_code ignored;
+            if (entry->is_directory(ignored))
+            {
+                if (isUnindexedDirectory(name))
+                {
+                    entry.disable_recursion_pending();
+                }
+            }
+            else if (name.ends_with(".ice"))
+            {
+                indexFile(pathToUri(entry->path().string()));
+            }
+        }
     }
 }
 
@@ -812,44 +926,84 @@ LanguageServer::findDefinition(const JsonValue& params) const
         return nullptr;
     }
 
-    const vector<Definition>& definitions = document->second.definitions;
-    auto find = [&definitions](string_view scoped) -> const Definition*
-    {
-        for (const auto& definition : definitions)
-        {
-            if (definition.scoped == scoped)
-            {
-                return &definition;
-            }
-        }
-        return nullptr;
-    };
-
+    // The names the identifier can stand for, in the order the Slice compiler looks them up: a relative name such as
+    // 'Ice::Identity' is looked up in the scope around it, then in each enclosing scope.
+    vector<string> candidates;
     if (identifier.starts_with("::"))
     {
-        return find(identifier);
+        candidates.push_back(identifier);
+    }
+    else
+    {
+        string scope = enclosingScope(
+            lines,
+            static_cast<size_t>(pos["line"].asInt()),
+            utf16ToByteOffset(line, pos["character"].asInt()));
+        while (true)
+        {
+            candidates.push_back(scope + "::" + identifier);
+            if (scope.empty())
+            {
+                break;
+            }
+            scope.erase(scope.rfind("::"));
+        }
     }
 
-    // The Slice compiler looks up a relative name such as 'Ice::Identity' in the scope around it, then in each
-    // enclosing scope.
-    string scope = enclosingScope(
-        lines,
-        static_cast<size_t>(pos["line"].asInt()),
-        utf16ToByteOffset(line, pos["character"].asInt()));
-    while (true)
+    // First what the document and the files it includes define.
+    const vector<Definition>& definitions = document->second.definitions;
+    const Definition* found = nullptr;
+    for (const auto& candidate : candidates)
     {
-        if (const Definition* definition = find(scope + "::" + identifier))
+        auto it = find_if(
+            definitions.begin(),
+            definitions.end(),
+            [&candidate](const Definition& definition) { return definition.scoped == candidate; });
+        if (it != definitions.end())
         {
-            return definition;
-        }
-        if (scope.empty())
-        {
+            found = &*it;
             break;
         }
-        scope.erase(scope.rfind("::"));
+    }
+    if (found && !found->isForwardDeclaration)
+    {
+        return found;
     }
 
-    // Otherwise match on the trailing scopes, which finds an enumerator from outside its enumeration.
+    // Then the other files of the workspace. Several can define the same name, as test directories do, and the one
+    // that shares the most directories with the document wins.
+    filesystem::path documentPath{uriToPath(uri)};
+    for (const auto& candidate : candidates)
+    {
+        const Definition* nearest = nullptr;
+        size_t nearestShared = 0;
+        for (const auto& [file, fileDefinitions] : _index)
+        {
+            for (const auto& definition : fileDefinitions)
+            {
+                if (definition.scoped != candidate)
+                {
+                    continue;
+                }
+                size_t shared = sharedDirectories(documentPath, file);
+                if (!nearest || shared > nearestShared)
+                {
+                    nearest = &definition;
+                    nearestShared = shared;
+                }
+            }
+        }
+        if (nearest)
+        {
+            return nearest;
+        }
+    }
+    if (found || identifier.starts_with("::"))
+    {
+        return found;
+    }
+
+    // Last, match on the trailing scopes, which finds an enumerator from outside its enumeration.
     string suffix = "::" + identifier;
     for (const auto& definition : definitions)
     {
@@ -861,10 +1015,10 @@ LanguageServer::findDefinition(const JsonValue& params) const
     return nullptr;
 }
 
-const vector<string>&
-LanguageServer::includeDirectories(string_view uri) const
+const LanguageServer::WorkspaceFolder*
+LanguageServer::workspaceFolder(string_view uri) const
 {
-    // Workspace folders can be nested, and the innermost one that holds the document wins.
+    // Workspace folders can be nested, and the innermost one that holds the file wins.
     const WorkspaceFolder* innermost = nullptr;
     for (const auto& folder : _workspaceFolders)
     {
@@ -876,7 +1030,14 @@ LanguageServer::includeDirectories(string_view uri) const
             innermost = &folder;
         }
     }
-    return innermost ? innermost->includeDirectories : _includeDirectories;
+    return innermost;
+}
+
+const vector<string>&
+LanguageServer::includeDirectories(string_view uri) const
+{
+    const WorkspaceFolder* folder = workspaceFolder(uri);
+    return folder ? folder->includeDirectories : _includeDirectories;
 }
 
 void
@@ -884,6 +1045,8 @@ LanguageServer::requestConfiguration()
 {
     if (!_clientHasConfiguration)
     {
+        // The include directories are the ones the client gave at startup.
+        indexWorkspace();
         return;
     }
 
@@ -940,6 +1103,7 @@ LanguageServer::applyConfiguration(const JsonArray& settings)
         _builtInIncludeDirectories.begin(),
         _builtInIncludeDirectories.end());
 
+    indexWorkspace();
     for (const auto& [uri, _] : _documents)
     {
         compile(uri);

@@ -42,6 +42,9 @@ namespace IceLanguageServer
 
             /// The Markdown shown when hovering over a reference to this definition.
             std::string hover;
+
+            /// Whether this is the forward declaration of a class or interface.
+            bool isForwardDeclaration{false};
         };
 
     private:
@@ -68,7 +71,21 @@ namespace IceLanguageServer
         JsonValue handleRequest(const std::string& method, const JsonValue& params);
         void handleNotification(const std::string& method, const JsonValue& params);
 
+        /// Compiles a file and returns its definitions and those of the files it includes.
+        /// @param uri The file's URI.
+        /// @param diagnostics Receives the Slice compiler's diagnostics.
+        [[nodiscard]] std::vector<Definition>
+        definitionsOf(const std::string& uri, std::vector<Slice::Diagnostic>& diagnostics) const;
+
         void compile(const std::string& uri);
+
+        /// Indexes the definitions of every '.ice' file in the workspace folders.
+        void indexWorkspace();
+
+        /// Indexes the definitions of one file, in place of the ones it had. A file outside the workspace folders, or
+        /// in a directory the index leaves out, isn't indexed.
+        void indexFile(const std::string& uri);
+
         void close(const std::string& uri);
         void publishDiagnostics(const std::string& uri);
         [[nodiscard]] const Definition* findDefinition(const JsonValue& params) const;
@@ -86,6 +103,10 @@ namespace IceLanguageServer
             std::vector<std::string> includeDirectories;
         };
 
+        /// Returns the innermost workspace folder that holds a file, or null if none does.
+        /// @param uri The file's URI.
+        [[nodiscard]] const WorkspaceFolder* workspaceFolder(std::string_view uri) const;
+
         /// Returns the directories that '#include' searches in a document.
         /// @param uri The document's URI.
         [[nodiscard]] const std::vector<std::string>& includeDirectories(std::string_view uri) const;
@@ -93,7 +114,8 @@ namespace IceLanguageServer
         /// Asks the client for the 'slice.ice.includeDirectories' setting of each workspace folder.
         void requestConfiguration();
 
-        /// Applies the client's response to the latest configuration request, then compiles every open document.
+        /// Applies the client's response to the latest configuration request, then indexes the workspace and compiles
+        /// every open document.
         /// @param settings The value of the setting for each workspace folder, then its value outside every workspace
         /// folder.
         void applyConfiguration(const JsonArray& settings);
@@ -105,6 +127,10 @@ namespace IceLanguageServer
 
         // The directories that '#include' searches in a document outside every workspace folder.
         std::vector<std::string> _includeDirectories;
+
+        // The definitions of each '.ice' file in the workspace folders, by the file's path. Hover and Go to Definition
+        // fall back on them for a name that the document and the files it includes don't define.
+        std::map<std::string, std::vector<Definition>> _index;
 
         // Whether the client answers 'workspace/configuration' requests.
         bool _clientHasConfiguration{false};

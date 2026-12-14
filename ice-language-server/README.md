@@ -8,6 +8,12 @@ standard input and output.
 The server compiles a file with the Slice compiler library of Ice when the editor opens or saves it, so its errors,
 hover text, and definitions don't reflect unsaved changes. Formatting works on the text in the editor.
 
+The server also indexes the definitions of every `.ice` file in the workspace folders, except those in hidden
+directories and in `node_modules`. Hover and Go to Definition use the index for a name that the file and the files it
+includes don't define, such as a forward-declared interface. When several files define the name, the definition in the
+file that shares the most directories with the current one is used. The server updates the index when a file is saved,
+and when the client sends a `workspace/didChangeWatchedFiles` notification.
+
 ## Configuration
 
 The `slice.ice.includeDirectories` setting lists the directories that `#include` searches. The server reads it with a

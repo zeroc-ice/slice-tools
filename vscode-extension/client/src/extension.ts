@@ -97,6 +97,11 @@ const startIceClient = async (context: ExtensionContext) => {
       { run, debug: run },
       {
         documentSelector: [{ scheme: "file", language: "ice" }],
+        // The Ice language server indexes the .ice files of the workspace, and hears here of the ones that change
+        // outside the editor.
+        synchronize: {
+          fileEvents: workspace.createFileSystemWatcher("**/*.ice"),
+        },
         outputChannel: traceOutputChannel,
         revealOutputChannelOn: RevealOutputChannelOn.Never,
         initializationOptions: { includeDirectories },
