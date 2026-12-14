@@ -338,6 +338,13 @@ IceFmt::isDocComment(const Lexeme& lexeme)
            lexeme.text[3] != '*';
 }
 
+bool
+IceFmt::isTrivia(TokenKind kind)
+{
+    return kind == TokenKind::LineComment || kind == TokenKind::BlockComment ||
+           kind == TokenKind::PreprocessorDirective;
+}
+
 string_view
 IceFmt::spelling(TokenKind kind)
 {

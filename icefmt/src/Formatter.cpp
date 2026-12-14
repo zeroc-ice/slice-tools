@@ -811,11 +811,18 @@ IceFmt::formatSlice(string_view text)
         text.remove_prefix(byteOrderMark.size());
     }
 
-    auto ignoresFile = [](const Lexeme& lexeme)
-    { return lexeme.kind == TokenKind::LineComment && withoutTrailingBlanks(lexeme.text) == "// icefmt: ignore-file"; };
-    if (ranges::any_of(scan(text), ignoresFile))
+    // The comment "// icefmt: ignore-file" leaves the file as it is. It counts at the top of the file, where only
+    // comments and preprocessor directives precede it.
+    for (const Lexeme& lexeme : scan(text))
     {
-        return string{file};
+        if (!isTrivia(lexeme.kind))
+        {
+            break;
+        }
+        if (lexeme.kind == TokenKind::LineComment && withoutTrailingBlanks(lexeme.text) == "// icefmt: ignore-file")
+        {
+            return string{file};
+        }
     }
 
     // The file keeps the line endings its first line has.

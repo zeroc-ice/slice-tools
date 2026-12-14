@@ -62,7 +62,7 @@ foreach(case comments crlf definitions ice37 ignore metadata operations)
     add_test(NAME keep-${case} COMMAND icefmt --check "${tests}/formatted/${case}.ice")
 endforeach()
 
-# A file with the comment "// icefmt: ignore-file" is left as it is.
+# A file with the comment "// icefmt: ignore-file" at its top is left as it is.
 add_test(NAME ignore-file COMMAND icefmt --check "${tests}/ignore-file.ice")
 
 # Blanks after the backslash that ends a "//" comment are refused: without them, the preprocessor joins the next line

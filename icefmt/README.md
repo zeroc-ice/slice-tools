@@ -17,7 +17,8 @@ icefmt [options] paths...
 recursively. It skips the files and directories whose name starts with a dot, `node_modules` directories, where npm
 installs the Slice files of the Ice for JavaScript package, and symbolic links.
 
-To leave a file out, put the comment `// icefmt: ignore-file` in it.
+To leave a file out, put the comment `// icefmt: ignore-file` at the top of the file, where only comments and
+preprocessor directives can precede it.
 
 `icefmt` has no option to exclude a directory: pass it the files to format instead. For example, this command checks
 all the `.ice` files tracked by Git except the ones in `test/errors`:

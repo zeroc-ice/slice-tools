@@ -106,6 +106,9 @@ module Demo
         // icefmt: on
 }
 
+// The comment that leaves a file as it is counts only at the top of the file.
+// icefmt: ignore-file
+
 // Formatting stays off to the end of the file.
 // icefmt: off
 module  Last  {  }

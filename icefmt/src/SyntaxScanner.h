@@ -95,6 +95,9 @@ namespace IceFmt
     /// neither `/` nor `*` follows.
     [[nodiscard]] bool isDocComment(const Lexeme& lexeme);
 
+    /// Returns whether a kind is the kind of a comment or of a preprocessor directive.
+    [[nodiscard]] bool isTrivia(TokenKind kind);
+
     /// Returns how a punctuation mark is written, such as `;` for TokenKind::Semicolon.
     /// @param kind The kind of a punctuation mark.
     [[nodiscard]] std::string_view spelling(TokenKind kind);

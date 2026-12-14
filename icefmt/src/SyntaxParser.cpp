@@ -33,12 +33,6 @@ namespace
     // The parser and the formatter recurse into each nested module, and enough of them would overflow the stack.
     constexpr int maxModuleDepth = 32;
 
-    bool isTrivia(TokenKind kind)
-    {
-        return kind == TokenKind::LineComment || kind == TokenKind::BlockComment ||
-               kind == TokenKind::PreprocessorDirective;
-    }
-
     // The preprocessor joins a line that ends with a backslash to the next one. Formatting manages the blank lines,
     // removes the blanks that end a line, and ends the file with a line break. A comment or preprocessor directive is
     // refused where that would join it to something else: an empty line or the end of the file after a backslash, or
