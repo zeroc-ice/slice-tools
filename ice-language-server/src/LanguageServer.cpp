@@ -35,6 +35,9 @@ namespace
         string message;
     };
 
+    // The LSP MessageType value of an informational message.
+    constexpr int MessageInfo = 3;
+
     // The LSP TextDocumentSyncKind value for a server that gets a document's whole text with each change.
     constexpr int SyncFull = 1;
 
@@ -476,6 +479,13 @@ LanguageServer::handleNotification(const string& method, const JsonValue& params
         return;
     }
 
+    if (method == "initialized")
+    {
+        JsonObject message{{"type", MessageInfo}, {"message", "Ice Language Server has fully initialized."}};
+        _send(JsonObject{{"jsonrpc", "2.0"}, {"method", "window/logMessage"}, {"params", message}});
+        return;
+    }
+
     const string& uri = params["textDocument"]["uri"].asString();
     if (method == "textDocument/didOpen")
     {
@@ -503,7 +513,7 @@ LanguageServer::handleNotification(const string& method, const JsonValue& params
     {
         close(uri);
     }
-    // Other notifications, such as 'initialized' and '$/cancelRequest', need no action.
+    // Other notifications, such as '$/cancelRequest', need no action.
 }
 
 void
