@@ -33,6 +33,7 @@ namespace IceLanguageServer
         /// A definition the client can hover over or navigate to.
         struct Definition
         {
+            /// The definition's fully scoped name, such as '::Ice::Identity'.
             std::string scoped;
 
             /// The span of the definition's name, in a file named by its absolute path.

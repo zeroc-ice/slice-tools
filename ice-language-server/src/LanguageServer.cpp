@@ -21,8 +21,8 @@ namespace
 {
     // JSON-RPC and LSP error codes.
     constexpr int ParseError = -32700;
-    constexpr int MethodNotFound = -32601;
     constexpr int InvalidRequest = -32600;
+    constexpr int MethodNotFound = -32601;
     constexpr int InternalError = -32603;
     constexpr int ServerNotInitialized = -32002;
 
@@ -241,9 +241,10 @@ namespace
             }
             else
             {
-                char escape[4];
-                snprintf(escape, sizeof(escape), "%%%02X", static_cast<unsigned char>(c));
-                uri += escape;
+                auto byte = static_cast<unsigned char>(c);
+                uri += '%';
+                uri += "0123456789ABCDEF"[byte >> 4];
+                uri += "0123456789ABCDEF"[byte & 0xF];
             }
         }
         return uri;
@@ -351,7 +352,6 @@ namespace
         }
         return string{identifier};
     }
-
 }
 
 LanguageServer::LanguageServer(function<void(const JsonValue&)> send) : _send(std::move(send)) {}
@@ -490,6 +490,7 @@ LanguageServer::compile(const string& uri)
     try
     {
         vector<string> args;
+        args.reserve(_includeDirectories.size());
         for (const auto& directory : _includeDirectories)
         {
             args.push_back("-I" + Preprocessor::normalizeIncludePath(directory));

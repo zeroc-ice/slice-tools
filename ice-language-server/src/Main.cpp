@@ -99,9 +99,7 @@ namespace
     void writeMessage(const JsonValue& message)
     {
         string content = message.serialize();
-        fprintf(stdout, "Content-Length: %zu\r\n\r\n", content.size());
-        fwrite(content.data(), 1, content.size(), stdout);
-        fflush(stdout);
+        cout << "Content-Length: " << content.size() << "\r\n\r\n" << content << flush;
     }
 }
 

@@ -3,9 +3,9 @@
 #include "Json.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
@@ -375,9 +375,9 @@ namespace
                 default:
                     if (static_cast<unsigned char>(c) < 0x20)
                     {
-                        char escape[7];
-                        snprintf(escape, sizeof(escape), "\\u%04x", c);
-                        out += escape;
+                        out += "\\u00";
+                        out += "0123456789abcdef"[c >> 4];
+                        out += "0123456789abcdef"[c & 0xF];
                     }
                     else
                     {
@@ -416,16 +416,10 @@ JsonValue::serialize(string& out) const
     }
     else if (const auto* d = get_if<double>(&_value))
     {
-        if (*d == trunc(*d) && fabs(*d) < 1e15)
-        {
-            out += to_string(static_cast<long long>(*d));
-        }
-        else
-        {
-            char number[32];
-            snprintf(number, sizeof(number), "%.17g", *d);
-            out += number;
-        }
+        // The shortest text that parses back to the same double, which is at most 24 characters.
+        char number[32];
+        char* end = to_chars(number, number + sizeof(number), *d).ptr;
+        out.append(number, end);
     }
     else if (const auto* s = get_if<string>(&_value))
     {
