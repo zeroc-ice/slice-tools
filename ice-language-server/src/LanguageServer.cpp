@@ -645,20 +645,60 @@ LanguageServer::findDefinition(const JsonValue& params) const
     }
 
     const JsonValue& pos = params["position"];
-    string identifier =
-        identifierAt(lineText(readLines(uriToPath(uri)), pos["line"].asInt()), pos["character"].asInt());
+    string path = uriToPath(uri);
+    string identifier = identifierAt(lineText(readLines(path), pos["line"].asInt()), pos["character"].asInt());
     if (identifier.empty() || identifier == "::")
     {
         return nullptr;
     }
 
-    // A scoped identifier such as '::Ice::Identity' matches exactly; otherwise match on the trailing scopes, so that
-    // 'Identity' and 'Ice::Identity' both find '::Ice::Identity'.
-    bool absolute = identifier.starts_with("::");
-    string suffix = absolute ? identifier : "::" + identifier;
-    for (const auto& definition : document->second.definitions)
+    const vector<Definition>& definitions = document->second.definitions;
+    auto find = [&definitions](string_view scoped) -> const Definition*
     {
-        if (absolute ? definition.scoped == identifier : definition.scoped.ends_with(suffix))
+        for (const auto& definition : definitions)
+        {
+            if (definition.scoped == scoped)
+            {
+                return &definition;
+            }
+        }
+        return nullptr;
+    };
+
+    if (identifier.starts_with("::"))
+    {
+        return find(identifier);
+    }
+
+    // The Slice compiler looks up a relative name such as 'Ice::Identity' in the scope around it, then in each
+    // enclosing scope. The scope around the identifier is taken from the last definition at or before its line.
+    string file = fullPath(path);
+    string scope;
+    for (const auto& definition : definitions)
+    {
+        if (definition.span.filename == file && definition.span.firstLine <= pos["line"].asInt() + 1)
+        {
+            scope = definition.scoped;
+        }
+    }
+    while (true)
+    {
+        if (const Definition* definition = find(scope + "::" + identifier))
+        {
+            return definition;
+        }
+        if (scope.empty())
+        {
+            break;
+        }
+        scope.erase(scope.rfind("::"));
+    }
+
+    // Otherwise match on the trailing scopes, which finds an enumerator from outside its enumeration.
+    string suffix = "::" + identifier;
+    for (const auto& definition : definitions)
+    {
+        if (definition.scoped.ends_with(suffix))
         {
             return &definition;
         }
