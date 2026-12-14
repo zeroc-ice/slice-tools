@@ -71,3 +71,8 @@ Below is an example `settings.json` file which configures 2 separate Slice proje
     ]
 }
 ```
+
+## License
+
+This extension is licensed under the [BSD 3-Clause License](LICENSE), except for the Ice language server it includes,
+which is licensed under the [GNU General Public License v2](LICENSE-ice-language-server).
