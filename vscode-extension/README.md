@@ -20,8 +20,8 @@ This extension supports syntax highlighting and validation for the following Sli
 
 Error checking is triggered every time a Slice file is saved or opened.
 
-For `.ice` files, error checking, hover, and Go to Definition come from the Ice language server, which the extension
-includes for macOS on Apple silicon, Linux, and Windows on x64.
+For `.ice` files, error checking, hover, Go to Definition, and Format Document come from the Ice language server, which
+the extension includes for macOS on Apple silicon, Linux, and Windows on x64.
 
 ## Configuration
 

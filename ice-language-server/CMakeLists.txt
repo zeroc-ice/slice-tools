@@ -36,14 +36,20 @@ else()
     find_library(MCPP_LIBRARY NAMES libmcpp.a mcpp REQUIRED)
 endif()
 
+# The server formats with the formatter of icefmt.
 add_executable(ice-language-server
     src/Json.cpp
     src/LanguageServer.cpp
-    src/Main.cpp)
+    src/Main.cpp
+    ../icefmt/src/Formatter.cpp
+    ../icefmt/src/Layout.cpp
+    ../icefmt/src/SyntaxParser.cpp
+    ../icefmt/src/SyntaxScanner.cpp)
 
 target_compile_features(ice-language-server PRIVATE cxx_std_20)
 set_target_properties(ice-language-server PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_definitions(ice-language-server PRIVATE ICE_LANGUAGE_SERVER_VERSION="${PROJECT_VERSION}")
+target_include_directories(ice-language-server PRIVATE ../icefmt/src)
 target_include_directories(ice-language-server SYSTEM PRIVATE
     "${ICE_SOURCE_DIR}/cpp/src"
     "${ICE_SOURCE_DIR}/cpp/include")

@@ -16,7 +16,8 @@
 namespace IceLanguageServer
 {
     /// Answers Language Server Protocol messages about .ice files, by compiling each open file with the Slice parser
-    /// when it is opened or saved. The parser reads files from disk, so unsaved changes are not seen.
+    /// when it is opened or saved. The parser reads files from disk, so unsaved changes are not seen. Formatting works
+    /// on the text in the editor.
     class LanguageServer final
     {
     public:
@@ -55,6 +56,9 @@ namespace IceLanguageServer
 
         struct Document
         {
+            /// The document's text in the editor.
+            std::string text;
+
             std::vector<Definition> definitions;
 
             /// The diagnostics from compiling this document, by the URI of the file they're in.
@@ -68,6 +72,7 @@ namespace IceLanguageServer
         void close(const std::string& uri);
         void publishDiagnostics(const std::string& uri);
         [[nodiscard]] const Definition* findDefinition(const JsonValue& params) const;
+        [[nodiscard]] JsonValue format(const std::string& uri) const;
 
         std::function<void(const JsonValue&)> _send;
         std::vector<std::string> _includeDirectories;

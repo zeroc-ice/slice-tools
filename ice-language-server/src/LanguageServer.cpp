@@ -1,6 +1,7 @@
 // Copyright (c) ZeroC, Inc.
 
 #include "LanguageServer.h"
+#include "Formatter.h"
 #include "Ice/FileUtil.h"
 #include "Slice/DocCommentParser.h"
 #include "Slice/Preprocessor.h"
@@ -25,6 +26,7 @@ namespace
     constexpr int MethodNotFound = -32601;
     constexpr int InternalError = -32603;
     constexpr int ServerNotInitialized = -32002;
+    constexpr int RequestFailed = -32803;
 
     // A request failure, sent to the client as the response's error.
     struct ResponseError
@@ -33,8 +35,8 @@ namespace
         string message;
     };
 
-    // The LSP TextDocumentSyncKind value for a server that doesn't track changes.
-    constexpr int SyncNone = 0;
+    // The LSP TextDocumentSyncKind value for a server that gets a document's whole text with each change.
+    constexpr int SyncFull = 1;
 
     // Returns the LSP DiagnosticSeverity value of @p severity.
     int lspSeverity(Diagnostic::Severity severity)
@@ -416,8 +418,12 @@ LanguageServer::handleRequest(const string& method, const JsonValue& params)
         {
             _includeDirectories.push_back(directory.asString());
         }
-        JsonObject sync{{"openClose", true}, {"change", SyncNone}, {"save", true}};
-        JsonObject capabilities{{"textDocumentSync", sync}, {"hoverProvider", true}, {"definitionProvider", true}};
+        JsonObject sync{{"openClose", true}, {"change", SyncFull}, {"save", true}};
+        JsonObject capabilities{
+            {"textDocumentSync", sync},
+            {"hoverProvider", true},
+            {"definitionProvider", true},
+            {"documentFormattingProvider", true}};
         JsonObject serverInfo{{"name", "ice-language-server"}, {"version", ICE_LANGUAGE_SERVER_VERSION}};
         return JsonObject{{"capabilities", capabilities}, {"serverInfo", serverInfo}};
     }
@@ -449,6 +455,10 @@ LanguageServer::handleRequest(const string& method, const JsonValue& params)
         const string& file = definition->span.filename;
         return JsonObject{{"uri", pathToUri(file)}, {"range", range(readLines(file), definition->span)}};
     }
+    if (method == "textDocument/formatting")
+    {
+        return format(params["textDocument"]["uri"].asString());
+    }
     throw ResponseError{MethodNotFound, "unsupported method '" + method + "'"};
 }
 
@@ -467,7 +477,21 @@ LanguageServer::handleNotification(const string& method, const JsonValue& params
     }
 
     const string& uri = params["textDocument"]["uri"].asString();
-    if (method == "textDocument/didOpen" || method == "textDocument/didSave")
+    if (method == "textDocument/didOpen")
+    {
+        _documents[uri].text = params["textDocument"]["text"].asString();
+        compile(uri);
+    }
+    else if (method == "textDocument/didChange")
+    {
+        // The server asks for each change to carry the document's whole text, so the last change is its text.
+        const JsonArray& changes = params["contentChanges"].asArray();
+        if (!changes.empty())
+        {
+            _documents[uri].text = changes.back()["text"].asString();
+        }
+    }
+    else if (method == "textDocument/didSave")
     {
         compile(uri);
     }
@@ -554,6 +578,7 @@ LanguageServer::compile(const string& uri)
     {
         fileUris.insert(fileUri);
     }
+    document.text = std::move(_documents[uri].text);
     _documents[uri] = std::move(document);
     for (const auto& fileUri : fileUris)
     {
@@ -635,4 +660,38 @@ LanguageServer::findDefinition(const JsonValue& params) const
         }
     }
     return nullptr;
+}
+
+// Returns the edits that format the document @p uri: none when it is already formatted, and otherwise one edit that
+// replaces its whole text.
+JsonValue
+LanguageServer::format(const string& uri) const
+{
+    auto document = _documents.find(uri);
+    if (document == _documents.end())
+    {
+        return nullptr;
+    }
+
+    const string& text = document->second.text;
+    string formatted;
+    try
+    {
+        formatted = IceFmt::formatSlice(text);
+    }
+    catch (const IceFmt::SyntaxError& error)
+    {
+        throw ResponseError{RequestFailed, "line " + to_string(error.line) + ": " + error.what()};
+    }
+    if (formatted == text)
+    {
+        return JsonArray{};
+    }
+
+    // The text ends on the line after its last line feed.
+    size_t lastLineFeed = text.rfind('\n');
+    string_view lastLine = string_view{text}.substr(lastLineFeed == string::npos ? 0 : lastLineFeed + 1);
+    int lastLineIndex = static_cast<int>(count(text.begin(), text.end(), '\n'));
+    JsonObject whole{{"start", position(0, 0)}, {"end", position(lastLineIndex, utf16Length(lastLine))}};
+    return JsonArray{JsonObject{{"range", whole}, {"newText", std::move(formatted)}}};
 }

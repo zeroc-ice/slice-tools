@@ -2,10 +2,11 @@
 
 `ice-language-server` is a [language server] for Slice files that use the original Slice syntax (`.ice` files). It
 gives an editor the errors and warnings of the Slice compiler, and the hover text and definition of a Slice
-definition. It speaks the Language Server Protocol over standard input and output.
+definition. It also formats a file, in the style of [icefmt](../icefmt). It speaks the Language Server Protocol over
+standard input and output.
 
-The server compiles a file with the Slice compiler library of Ice when the editor opens or saves it, so it doesn't see
-unsaved changes.
+The server compiles a file with the Slice compiler library of Ice when the editor opens or saves it, so its errors,
+hover text, and definitions don't reflect unsaved changes. Formatting works on the text in the editor.
 
 ## Configuration
 
