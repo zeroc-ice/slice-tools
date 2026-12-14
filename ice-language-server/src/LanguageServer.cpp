@@ -970,7 +970,11 @@ LanguageServer::findDefinition(const JsonValue& params)
         return found;
     }
 
-    // Then the other files of the workspace.
+    // Then the other files of the workspace. A forward declaration names the definition to look for.
+    if (found)
+    {
+        candidates = {found->scoped};
+    }
     string documentPath = uriToPath(uri);
     const Definition* indexed = findInIndex(candidates, documentPath);
     if (indexed && !filesystem::exists(indexed->span.filename))
@@ -989,16 +993,28 @@ LanguageServer::findDefinition(const JsonValue& params)
         return found;
     }
 
-    // Last, match on the trailing scopes, which finds an enumerator from outside its enumeration.
+    // Last, match on the trailing scopes, which finds an enumerator from outside its enumeration, and a parameter,
+    // which its operation scopes. Operations often share a parameter name, so one declared on this line wins.
     string suffix = "::" + identifier;
+    string canonicalPath = fullPath(documentPath);
+    int cursorLine = pos["line"].asInt() + 1;
+    const Definition* first = nullptr;
     for (const auto& definition : definitions)
     {
-        if (definition.scoped.ends_with(suffix))
+        if (!definition.scoped.ends_with(suffix))
+        {
+            continue;
+        }
+        if (definition.span.firstLine == cursorLine && definition.span.filename == canonicalPath)
         {
             return &definition;
         }
+        if (!first)
+        {
+            first = &definition;
+        }
     }
-    return nullptr;
+    return first;
 }
 
 const LanguageServer::Definition*
