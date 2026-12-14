@@ -35,7 +35,10 @@ impl ServerState {
             .map(sanitize_path)
             .expect("builtInSlicePath not found in initialization options");
 
-        self.server_config = ServerConfig { workspace_root_path, built_in_slice_path };
+        self.server_config = ServerConfig {
+            workspace_root_path,
+            built_in_slice_path,
+        };
 
         // Load the active Slice projects from the 'slice.configurations' option.
         let slice_projects = initialization_options

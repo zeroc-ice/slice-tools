@@ -1,7 +1,11 @@
 [package]
 name = "slice-language-server"
 version = "0.1.1"
+license = "BSD-3-Clause"
 edition = "2021"
+repository = "https://github.com/zeroc-ice/slice-tools"
+publish = false
+rust-version = "1.87"
 
 [dependencies]
 serde = "1.0.228"

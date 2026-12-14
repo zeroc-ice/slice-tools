@@ -1,6 +1,6 @@
 // Copyright (c) ZeroC, Inc.
 
-import { workspace, ExtensionContext, window } from "vscode";
+import { workspace, Disposable, ExtensionContext, window } from "vscode";
 import {
   Executable,
   LanguageClient,
@@ -9,10 +9,8 @@ import {
   ServerOptions,
 } from "vscode-languageclient/node";
 
-import { existsSync } from "fs";
-
 // Create an output channel for the language server's trace information.
-const traceOutputChannel = window.createOutputChannel("Slice");
+const traceOutputChannel = window.createOutputChannel("Slice", { log: true });
 
 // The language client.
 let client: LanguageClient | undefined;
@@ -30,20 +28,20 @@ const createClient = (
   return new LanguageClient("slice", "Slice", serverOptions, clientOptions);
 };
 
-let restartLanguageServer = async (context: ExtensionContext) => {
+const restartLanguageServer = async (context: ExtensionContext) => {
   if (client) {
     await client.stop();
     client = undefined;
   }
 
-  await activate(context);
+  await startLanguageServer(context);
 };
 
 /**
  * Set up handling for configuration changes.
  */
-const handleConfigurationChanges = (context: ExtensionContext) => {
-  workspace.onDidChangeConfiguration(async (event) => {
+const handleConfigurationChanges = (context: ExtensionContext): Disposable => {
+  return workspace.onDidChangeConfiguration(async (event) => {
     // Check if any configuration under 'slice' has changed
     if (event.affectsConfiguration("slice")) {
       const config = workspace.getConfiguration("slice");
@@ -52,7 +50,7 @@ const handleConfigurationChanges = (context: ExtensionContext) => {
       );
 
       // Retrieve the 'slice.configurations' setting
-      const configurations = config.get<any[]>("configurations");
+      const configurations = config.get<unknown[]>("configurations");
 
       // Send the updated configuration to the language server
       if (client) {
@@ -69,10 +67,10 @@ const handleConfigurationChanges = (context: ExtensionContext) => {
       // Handle the enabling/disabling of the language server
       if (event.affectsConfiguration("slice.languageServer.enabled")) {
         if (enableLanguageServer && !client) {
-          logMessage("Enabling language server...");
+          traceOutputChannel.info("Enabling language server...");
           await restartLanguageServer(context);
         } else if (!enableLanguageServer && client) {
-          logMessage("Disabling language server...");
+          traceOutputChannel.info("Disabling language server...");
           await client.stop();
           client = undefined;
         }
@@ -86,72 +84,64 @@ const handleConfigurationChanges = (context: ExtensionContext) => {
  * @param {ExtensionContext} context - The extension context.
  */
 export async function activate(context: ExtensionContext) {
-  logMessage("Activating extension...");
+  traceOutputChannel.info("Activating extension...");
 
-  handleConfigurationChanges(context);
+  context.subscriptions.push(handleConfigurationChanges(context));
+  traceOutputChannel.info("Successfully registered extension listeners.");
 
-  // Don't activate the extension if languageServer.enabled is false.
-  const config = workspace.getConfiguration("slice");
-  const enableLanguageServer = config.get<boolean>("languageServer.enabled");
-  if (!enableLanguageServer) {
-    logMessage("Language server initially disabled.");
-    return;
+  const isLanguageServerEnabled = workspace.getConfiguration("slice").get<boolean>("languageServer.enabled");
+  if (isLanguageServerEnabled) {
+    await startLanguageServer(context);
+  } else {
+    traceOutputChannel.info("Skipping language server initialization due to 'languageServer.enabled'.");
   }
+}
 
-  // Start the language server.
+/**
+ * Find and start the Slice language server.
+ * @param {ExtensionContext} context - The extension context.
+ */
+async function startLanguageServer(context: ExtensionContext) {
+  traceOutputChannel.info("Starting Slice language server...");
+
+  const config = workspace.getConfiguration("slice");
+  const configuration_sets = config.get<unknown[]>("configurations");
+
   try {
-    // Determine the platform and architecture, then set the command
-    let command: string;
+    const targets: Partial<Record<NodeJS.Platform, string>> = {
+      darwin: "apple-darwin",
+      win32: "pc-windows-msvc",
+      linux: "unknown-linux-gnu",
+    };
 
-    const isProduction = process.env.NODE_ENV === "production";
-    const serverPath = isProduction
-      ? context.extensionPath + process.env.SERVER_PATH
-      : process.env.SERVER_PATH + "debug/slice-language-server";
-    const builtInSlicePath = isProduction
-      ? context.extensionPath + process.env.BUILT_IN_SLICE_PATH
-      : process.env.BUILT_IN_SLICE_PATH;
-
-    if (isProduction) {
-      switch (process.platform) {
-        case "darwin": // macOS
-          command = `${serverPath}${
-            process.arch === "arm64" ? "aarch64" : "x86_64"
-          }-apple-darwin/release/slice-language-server`;
-          break;
-        case "win32": // Windows
-          let commands = [
-            `${serverPath}x86_64-pc-windows-msvc/release/slice-language-server.exe`,
-            `${serverPath}x86_64-pc-windows-gnu/release/slice-language-server.exe`,
-          ];
-
-          command = commands.find((command) => {
-            return existsSync(command);
-          });
-
-          break;
-        case "linux": // Linux
-          command = `${serverPath}${
-            process.arch === "arm64" ? "aarch64" : "x86_64"
-          }-unknown-linux-gnu/release/slice-language-server`;
-          break;
-        default:
-          throw new Error(`Unsupported platform: ${process.platform}`);
-      }
-    } else {
-      command = serverPath;
+    const env = { ...process.env };
+    let serverPath = process.env.SERVER_PATH;
+    let builtInSlicePath = process.env.BUILT_IN_SLICE_PATH;
+    if (!serverPath || !builtInSlicePath) {
+      throw new Error("SERVER_PATH and BUILT_IN_SLICE_PATH must both be set.");
     }
 
+    const isProduction = process.env.NODE_ENV === "production";
+    if (isProduction) {
+      const target = targets[process.platform];
+      if (!target) {
+        throw new Error(`Unsupported platform: ${process.platform}`);
+      }
+      const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
+      serverPath = context.extensionPath + `${serverPath}${arch}-${target}/release`;
+      builtInSlicePath = context.extensionPath + builtInSlicePath;
+    } else {
+      serverPath += "debug";
+      env.RUST_LOG = "debug";
+    }
+
+    const ext = process.platform === "win32" ? ".exe" : "";
     const run: Executable = {
-      command,
-      options: {
-        env: { ...process.env, ...(isProduction ? {} : { RUST_LOG: "debug" }) },
-      },
+      command: `${serverPath}/slice-language-server${ext}`,
+      options: { env },
     };
 
     const serverOptions: ServerOptions = { run, debug: run };
-
-    const config = workspace.getConfiguration("slice");
-    const configuration_sets = config.get<any[]>("configurations");
 
     // Configure the language client options.
     const clientOptions: LanguageClientOptions = {
@@ -159,7 +149,6 @@ export async function activate(context: ExtensionContext) {
       synchronize: {
         fileEvents: workspace.createFileSystemWatcher("**/.clientrc"),
       },
-      traceOutputChannel,
       outputChannel: traceOutputChannel,
       revealOutputChannelOn: RevealOutputChannelOn.Never,
       initializationOptions: {
@@ -170,11 +159,11 @@ export async function activate(context: ExtensionContext) {
 
     // Create and start the language client.
     client = createClient(serverOptions, clientOptions);
-    logMessage("Language client created");
+    traceOutputChannel.info("Language client created");
 
     // Start the client.
     await client.start();
-    logMessage("Client started");
+    traceOutputChannel.info("Client started");
 
     // After the client is started, register the notification handler
     client.onNotification(
@@ -191,15 +180,14 @@ export async function activate(context: ExtensionContext) {
             window.showInformationMessage(params.message);
             break;
           default:
-            logMessage(
-              `Unknown notification type: ${params.message_type}`,
-              "Error"
+            traceOutputChannel.error(
+              `Unknown notification type: ${params.message_type}`
             );
         }
       }
     );
   } catch (error) {
-    logMessage(`Failed to start client: ${error}`, "Error");
+    traceOutputChannel.error(`Failed to start client: ${error}`);
     window.showErrorMessage(
       "Slice Language Server failed to start. See the trace for more information."
     );
@@ -214,15 +202,6 @@ export async function deactivate(): Promise<void> {
   if (client) {
     await client.stop();
   }
-}
-
-function logMessage(
-  message: string,
-  type: "Info" | "Error" | "Warning" = "Info"
-) {
-  const timestamp = new Date().toLocaleTimeString();
-  const formattedMessage = `[${type}  - ${timestamp}] ${message}`;
-  traceOutputChannel.appendLine(formattedMessage);
 }
 
 interface ShowNotificationParams {

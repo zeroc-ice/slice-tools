@@ -3,11 +3,11 @@
   "displayName": "Slice",
   "description": "Slice language support for Visual Studio Code",
   "icon": "./images/icon.png",
-  "version": "4.4.2",
+  "version": "4.5.0",
   "publisher": "ZeroCInc",
   "license": "BSD-3-Clause",
   "engines": {
-    "vscode": "^1.75.0"
+    "vscode": "^1.91.0"
   },
   "main": "./client/out/extension",
   "galleryBanner": {
@@ -113,7 +113,7 @@
     "esbuild-base": "esbuild ./client/src/extension.ts --bundle --outfile=client/out/extension.js --external:vscode --format=cjs --platform=node --define:process.env.SERVER_PATH='\"/server/target/\"' --define:process.env.BUILT_IN_SLICE_PATH='\"/slice/\"'  --define:process.env.NODE_ENV='\"production\"'",
     "esbuild-watch": "npm run esbuild-base -- --sourcemap --watch",
     "esbuild": "npm run esbuild-base -- --sourcemap",
-    "lint": "eslint ./client/src --ext .ts,.tsx",
+    "lint": "eslint client/src",
     "make-readonly": "echo \"Making /slice readonly for distribution\" && run-script-os",
     "make-readonly:nix": "chmod -R a-w ./slice",
     "make-readonly:win32": "attrib +r /s /d /l .\\slice\\*",
@@ -126,12 +126,12 @@
     "watch": "tsc -b -w"
   },
   "devDependencies": {
-    "@types/mocha": "^10.0.10",
-    "@types/node": "^26.6.6",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
-    "eslint": "^10.14.0",
-    "mocha": "^12.0.3",
+    "eslint": "^10.16.0",
     "run-script-os": "^1.1.6",
-    "typescript": "^7.0.2"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0"
   }
 }
