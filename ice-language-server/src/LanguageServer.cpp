@@ -117,8 +117,8 @@ namespace
         return hover;
     }
 
-    // Collects every named definition, including those in included files. Forward declarations are skipped: they
-    // don't define anything a reader can navigate to.
+    // Collects every named definition, including those in included files. A forward declaration stands in for a
+    // class or interface that the file and the files it includes don't define.
     class DefinitionCollector final : public ParserVisitor
     {
     public:
@@ -129,6 +129,23 @@ namespace
         bool visitStructStart(const StructPtr& p) final { return add(p); }
         void visitDataMember(const DataMemberPtr& p) final { add(p); }
         void visitSequence(const SequencePtr& p) final { add(p); }
+
+        void visitClassDecl(const ClassDeclPtr& p) final
+        {
+            if (!p->definition())
+            {
+                add(p);
+            }
+        }
+
+        void visitInterfaceDecl(const InterfaceDeclPtr& p) final
+        {
+            if (!p->definition())
+            {
+                add(p);
+            }
+        }
+
         void visitDictionary(const DictionaryPtr& p) final { add(p); }
         void visitConst(const ConstPtr& p) final { add(p); }
 
