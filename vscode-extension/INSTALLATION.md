@@ -31,6 +31,12 @@ Alternatively, you can run `slice-language-server/build.sh` which will build the
 To create an extension supported on multiple platforms, the server will need to be built multiple times,
 each time targeting another platform architecture.
 
+The extension also packages the Ice language server (written in C++) for `.ice` files, from the same
+`vscode-extension/server/target/<TARGET>/release` directories, and the Slice files of Ice from
+`vscode-extension/ice/slice`. Build the server as described in [its README](../ice-language-server/README.md), copy the
+`ice-language-server` executable into the directory of its target, and copy the `slice` directory of the Ice source
+tree to `vscode-extension/ice/slice`.
+
 ## Packaging
 
 To build and package the extension, run from the `vscode-extension` directory:
