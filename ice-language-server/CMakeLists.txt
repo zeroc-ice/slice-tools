@@ -83,5 +83,16 @@ endforeach()
 
 enable_testing()
 
-# The tests run the server against the files in tests.
-add_test(NAME ice-language-server COMMAND ice-language-server-test "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+# Each test runs the server against the files in tests. tests/LanguageServerTest.cpp maps each name to its test.
+foreach(test
+    validFileHasNoDiagnostics
+    syntaxErrorIsReportedOnItsLine
+    nameIsLookedUpInTheScopeAroundIt
+    scopedNameIsLookedUpFromItsFirstScope
+    parameterIsTheOneOfItsOperation
+    enumeratorIsFoundWithoutItsEnumeration
+    forwardDeclarationStandsInForItsDefinition
+    definitionIsFoundInAFileThatIsNotIncluded
+    formattingWorksOnTheTextInTheEditor)
+    add_test(NAME ${test} COMMAND ice-language-server-test ${test} "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+endforeach()

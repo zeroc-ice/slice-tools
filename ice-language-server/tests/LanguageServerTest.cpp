@@ -257,15 +257,16 @@ namespace
 int
 main(int argc, char* argv[])
 {
-    if (argc != 2)
+    if (argc != 3)
     {
-        cerr << "usage: " << argv[0] << " <directory of the test files>" << endl;
+        cerr << "usage: " << argv[0] << " <test> <directory of the test files>" << endl;
         return EXIT_FAILURE;
     }
-    filesystem::path folder = filesystem::absolute(argv[1]);
+    string_view selected = argv[1];
+    filesystem::path folder = filesystem::absolute(argv[2]);
 
-    // A failed check ends the program, so the last name printed is the test that failed.
-    const pair<const char*, void (*)(const filesystem::path&)> tests[] = {
+    // CMakeLists.txt registers each of these names with CTest.
+    const pair<string_view, void (*)(const filesystem::path&)> tests[] = {
         {"validFileHasNoDiagnostics", validFileHasNoDiagnostics},
         {"syntaxErrorIsReportedOnItsLine", syntaxErrorIsReportedOnItsLine},
         {"nameIsLookedUpInTheScopeAroundIt", nameIsLookedUpInTheScopeAroundIt},
@@ -278,8 +279,12 @@ main(int argc, char* argv[])
     };
     for (const auto& [name, test] : tests)
     {
-        cout << name << endl;
-        test(folder);
+        if (name == selected)
+        {
+            test(folder);
+            return EXIT_SUCCESS;
+        }
     }
-    return EXIT_SUCCESS;
+    cerr << "unknown test '" << selected << "'" << endl;
+    return EXIT_FAILURE;
 }
