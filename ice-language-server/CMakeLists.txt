@@ -37,43 +37,53 @@ else()
 endif()
 
 # The server formats with the formatter of icefmt.
-add_executable(ice-language-server
+set(sources
     src/Json.cpp
     src/LanguageServer.cpp
-    src/Main.cpp
     ../icefmt/src/Formatter.cpp
     ../icefmt/src/Layout.cpp
     ../icefmt/src/SyntaxParser.cpp
     ../icefmt/src/SyntaxScanner.cpp)
+add_executable(ice-language-server ${sources} src/Main.cpp)
+add_executable(ice-language-server-test ${sources} tests/LanguageServerTest.cpp)
 
-target_compile_features(ice-language-server PRIVATE cxx_std_20)
-set_target_properties(ice-language-server PROPERTIES CXX_EXTENSIONS OFF)
-target_compile_definitions(ice-language-server PRIVATE ICE_LANGUAGE_SERVER_VERSION="${PROJECT_VERSION}")
-target_include_directories(ice-language-server PRIVATE ../icefmt/src)
-target_include_directories(ice-language-server SYSTEM PRIVATE
-    "${ICE_SOURCE_DIR}/cpp/src"
-    "${ICE_SOURCE_DIR}/cpp/include")
-target_link_libraries(ice-language-server PRIVATE "${SLICE_LIBRARY}" "${ICE_UTIL_LIBRARY}" "${MCPP_LIBRARY}")
+foreach(target ice-language-server ice-language-server-test)
+    target_compile_features(${target} PRIVATE cxx_std_20)
+    set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
+    target_compile_definitions(${target} PRIVATE ICE_LANGUAGE_SERVER_VERSION="${PROJECT_VERSION}")
+    target_include_directories(${target} PRIVATE src ../icefmt/src)
+    target_include_directories(${target} SYSTEM PRIVATE
+        "${ICE_SOURCE_DIR}/cpp/src"
+        "${ICE_SOURCE_DIR}/cpp/include")
+    target_link_libraries(${target} PRIVATE "${SLICE_LIBRARY}" "${ICE_UTIL_LIBRARY}" "${MCPP_LIBRARY}")
 
-if(MSVC)
-    target_compile_options(ice-language-server PRIVATE /W4 /utf-8)
-    # Like the Ice MSBuild projects of the Slice compilers, which build the Slice library with the static runtime.
-    target_compile_definitions(ice-language-server PRIVATE ICE_BUILDING_SLICE_COMPILERS)
-    set_target_properties(ice-language-server PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreaded)
-    # The file functions of the IceUtil library call the Windows shell API.
-    target_link_libraries(ice-language-server PRIVATE Shlwapi)
-else()
-    target_compile_options(ice-language-server PRIVATE
-        -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wpedantic)
-endif()
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /utf-8)
+        # Like the Ice MSBuild projects of the Slice compilers, which build the Slice library with the static runtime.
+        target_compile_definitions(${target} PRIVATE ICE_BUILDING_SLICE_COMPILERS)
+        set_target_properties(${target} PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreaded)
+        # The file functions of the IceUtil library call the Windows shell API.
+        target_link_libraries(${target} PRIVATE Shlwapi)
+    else()
+        target_compile_options(${target} PRIVATE
+            -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wpedantic)
+    endif()
 
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # Like the Ice makefiles, which link the Slice compilers statically, so that the executable runs on distributions
-    # with an older C library than the build machine's. A static PIE also loads at a random address.
-    set_target_properties(ice-language-server PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    target_link_options(ice-language-server PRIVATE -static-pie)
-endif()
-if(APPLE)
-    # Like the Ice makefiles: mcpp's common symbols ask for more alignment than the linker gives a segment.
-    target_link_options(ice-language-server PRIVATE -Wl,-max_default_common_align,0x4000)
-endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # Like the Ice makefiles, which link the Slice compilers statically, so that the executable runs on
+        # distributions with an older C library than the build machine's. A static PIE also loads at a random address.
+        set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+        target_link_options(${target} PRIVATE -static-pie)
+    endif()
+    if(APPLE)
+        # Like the Ice makefiles: mcpp's common symbols ask for more alignment than the linker gives a segment.
+        target_link_options(${target} PRIVATE -Wl,-max_default_common_align,0x4000)
+    endif()
+endforeach()
+
+enable_testing()
+
+# Each test runs the server against the files in tests.
+foreach(test diagnostics names index formatting)
+    add_test(NAME ${test} COMMAND ice-language-server-test ${test} "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+endforeach()

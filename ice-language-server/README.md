@@ -57,6 +57,12 @@ cmake --build ice-language-server\build --config Release
 
 The executable is `ice-language-server\build\Release\ice-language-server.exe`.
 
+## Testing
+
+```
+ctest --test-dir ice-language-server/build --build-config Release --output-on-failure
+```
+
 ## License
 
 `ice-language-server` links the Slice compiler library of Ice, so it is licensed under the [GNU General Public
