@@ -955,7 +955,7 @@ LanguageServer::findDefinition(const JsonValue& params)
     }
 
     const JsonValue& pos = params["position"];
-    // The position is one in the editor's text, which can be ahead of the file.
+    // The position counts lines in the editor's text, which has the edits that aren't saved yet.
     istringstream editorText{document->second.text};
     vector<string> lines = readLines(editorText);
     string_view line = lineText(lines, pos["line"].asInt());
