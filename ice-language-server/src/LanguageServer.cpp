@@ -476,6 +476,22 @@ namespace
         return scope;
     }
 
+    // Returns whether @p scoped is @p name with one more scope before its last identifier, as '::B::Color::Red' is for
+    // '::B::Red'.
+    bool hasOneMoreScope(string_view scoped, string_view name)
+    {
+        size_t separator = name.rfind("::");
+        string_view scope = name.substr(0, separator + 2);
+        string_view identifier = name.substr(separator);
+        if (scoped.size() <= scope.size() + identifier.size() || !scoped.starts_with(scope) ||
+            !scoped.ends_with(identifier))
+        {
+            return false;
+        }
+        string_view added = scoped.substr(scope.size(), scoped.size() - scope.size() - identifier.size());
+        return added.find("::") == string_view::npos;
+    }
+
     // Returns the identifier at @p character with the scopes before it: 'Ice::Identity' on 'Identity' in
     // 'Ice::Identity', and 'Ice' on 'Ice'.
     string identifierAt(string_view line, int character)
@@ -999,33 +1015,40 @@ LanguageServer::findDefinition(const JsonValue& params)
     {
         return indexed;
     }
-    if (found || identifier.starts_with("::"))
+    if (found)
     {
         return found;
     }
 
-    // Last, match on the trailing scopes, which finds an enumerator from outside its enumeration, and a parameter,
-    // which its operation scopes. Operations often share a parameter name, so one declared on this line wins.
-    string suffix = "::" + identifier;
+    // Last, a name declared one scope further in: an enumerator, which can be named without its enumeration, and a
+    // parameter, which its operation scopes. Operations often share a parameter name, so one declared on this line
+    // wins.
     string canonicalPath = fullPath(documentPath);
     int cursorLine = pos["line"].asInt() + 1;
-    const Definition* first = nullptr;
-    for (const auto& definition : definitions)
+    for (const auto& candidate : candidates)
     {
-        if (!definition.scoped.ends_with(suffix))
+        const Definition* first = nullptr;
+        for (const auto& definition : definitions)
         {
-            continue;
+            if (!hasOneMoreScope(definition.scoped, candidate))
+            {
+                continue;
+            }
+            if (definition.span.firstLine == cursorLine && definition.span.filename == canonicalPath)
+            {
+                return &definition;
+            }
+            if (!first)
+            {
+                first = &definition;
+            }
         }
-        if (definition.span.firstLine == cursorLine && definition.span.filename == canonicalPath)
+        if (first)
         {
-            return &definition;
-        }
-        if (!first)
-        {
-            first = &definition;
+            return first;
         }
     }
-    return first;
+    return nullptr;
 }
 
 const LanguageServer::Definition*
