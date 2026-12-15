@@ -91,6 +91,7 @@ foreach(test
     scopedNameIsLookedUpFromItsFirstScope
     parameterIsTheOneOfItsOperation
     enumeratorIsFoundWithoutItsEnumeration
+    hoverWorksOnTheTextInTheEditor
     forwardDeclarationStandsInForItsDefinition
     definitionIsFoundInAFileThatIsNotIncluded
     formattingWorksOnTheTextInTheEditor)

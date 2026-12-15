@@ -14,6 +14,7 @@
 #include <fstream>
 #include <ranges>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 using namespace std;
@@ -304,10 +305,9 @@ namespace
     }
 
     // Returns the lines of the file @p path, without their line terminators, or no lines if it can't be read.
-    vector<string> readLines(const string& path)
+    vector<string> readLines(istream& in)
     {
         vector<string> lines;
-        ifstream in{IceInternal::streamFilename(path)};
         string line;
         while (getline(in, line))
         {
@@ -321,6 +321,12 @@ namespace
     }
 
     // Returns the text of the line at the 0-based index @p line, or an empty string if there's no such line.
+    vector<string> readLines(const string& path)
+    {
+        ifstream in{IceInternal::streamFilename(path)};
+        return readLines(in);
+    }
+
     string_view lineText(const vector<string>& lines, int line)
     {
         return line >= 0 && static_cast<size_t>(line) < lines.size() ? string_view{lines[static_cast<size_t>(line)]}
@@ -579,6 +585,10 @@ LanguageServer::handleRequest(const string& method, const JsonValue& params)
     }
     if (method == "initialize")
     {
+        if (_state != State::NotInitialized)
+        {
+            throw ResponseError{InvalidRequest, "the server is already initialized"};
+        }
         _state = State::Running;
         for (const auto& directory : params["initializationOptions"]["includeDirectories"].asArray())
         {
@@ -945,7 +955,9 @@ LanguageServer::findDefinition(const JsonValue& params)
     }
 
     const JsonValue& pos = params["position"];
-    vector<string> lines = readLines(uriToPath(uri));
+    // The position is one in the editor's text, which can be ahead of the file.
+    istringstream editorText{document->second.text};
+    vector<string> lines = readLines(editorText);
     string_view line = lineText(lines, pos["line"].asInt());
     string identifier = identifierAt(line, pos["character"].asInt());
     if (identifier.empty() || identifier == "::")

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -53,6 +54,19 @@ namespace
         {
             JsonObject document{{"uri", uri(file)}, {"languageId", "ice"}, {"version", 1}, {"text", unsavedText}};
             notify("textDocument/didOpen", JsonObject{{"textDocument", document}});
+            _editorText[file] = unsavedText;
+        }
+
+        // Types @p inserted at the start of an open document, without saving it.
+        void insertAtStart(const string& file, const string& inserted)
+        {
+            _editorText[file] = inserted + _editorText[file];
+            JsonArray changes{JsonObject{{"text", _editorText[file]}}};
+            notify(
+                "textDocument/didChange",
+                JsonObject{
+                    {"textDocument", JsonObject{{"uri", uri(file)}, {"version", 2}}},
+                    {"contentChanges", changes}});
         }
 
         // Returns the text that formatting @p file replaces the document with, or an empty string if it changes
@@ -147,7 +161,7 @@ namespace
 
         [[nodiscard]] JsonObject positionOf(const string& file, string_view lineText, string_view word) const
         {
-            istringstream in{text(file)};
+            istringstream in{_editorText.at(file)};
             string line;
             for (int number = 0; getline(in, line); ++number)
             {
@@ -165,6 +179,7 @@ namespace
         }
 
         filesystem::path _folder;
+        map<string, string> _editorText;
         vector<JsonValue> _received;
         LanguageServer _server{[this](const JsonValue& message) { _received.push_back(message); }};
         int _lastId{0};
@@ -228,6 +243,16 @@ namespace
         checkEqual(client.hover("Names.ice", "other = B::Blue", "Blue"), "enumerator ::B::Color::Blue");
     }
 
+    void hoverWorksOnTheTextInTheEditor(const filesystem::path& folder)
+    {
+        Client client{folder};
+        client.open("Names.ice");
+
+        client.insertAtStart("Names.ice", "// A comment.\n");
+
+        checkEqual(client.hover("Names.ice", "sequence<Item> Items", "Item"), "struct ::B::Item");
+    }
+
     void forwardDeclarationStandsInForItsDefinition(const filesystem::path& folder)
     {
         Client client{folder};
@@ -273,6 +298,7 @@ main(int argc, char* argv[])
         {"scopedNameIsLookedUpFromItsFirstScope", scopedNameIsLookedUpFromItsFirstScope},
         {"parameterIsTheOneOfItsOperation", parameterIsTheOneOfItsOperation},
         {"enumeratorIsFoundWithoutItsEnumeration", enumeratorIsFoundWithoutItsEnumeration},
+        {"hoverWorksOnTheTextInTheEditor", hoverWorksOnTheTextInTheEditor},
         {"forwardDeclarationStandsInForItsDefinition", forwardDeclarationStandsInForItsDefinition},
         {"definitionIsFoundInAFileThatIsNotIncluded", definitionIsFoundInAFileThatIsNotIncluded},
         {"formattingWorksOnTheTextInTheEditor", formattingWorksOnTheTextInTheEditor},
