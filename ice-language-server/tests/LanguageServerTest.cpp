@@ -8,6 +8,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace std;
@@ -33,45 +34,35 @@ namespace
         }
     }
 
-    // An editor with one workspace folder, the directory of the test files.
+    // An editor with one workspace folder, the directory of the test files, and a server of its own.
     class Client
     {
     public:
-        explicit Client(filesystem::path folder) : _folder(std::move(folder)) {}
-
-        void initialize()
+        explicit Client(filesystem::path folder) : _folder(std::move(folder))
         {
             JsonArray folders{JsonObject{{"uri", uri("")}, {"name", "tests"}}};
             request("initialize", JsonObject{{"workspaceFolders", folders}, {"capabilities", JsonObject{}}});
             notify("initialized", JsonObject{});
         }
 
-        // Sends a request and returns the server's response.
-        JsonValue request(const string& method, const JsonValue& params)
-        {
-            int id = ++_lastId;
-            _server.handle(JsonValue{JsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}}}
-                               .serialize());
-            for (const auto& message : _received)
-            {
-                if (message["method"].isNull() && message["id"].asInt() == id)
-                {
-                    return message;
-                }
-            }
-            return nullptr;
-        }
+        // Opens a test file.
+        void open(const string& file) { open(file, text(file)); }
 
-        void notify(const string& method, const JsonValue& params)
+        // Opens a document that the editor holds and no file does.
+        void open(const string& file, const string& unsavedText)
         {
-            _server.handle(
-                JsonValue{JsonObject{{"jsonrpc", "2.0"}, {"method", method}, {"params", params}}}.serialize());
-        }
-
-        void open(const string& file)
-        {
-            JsonObject document{{"uri", uri(file)}, {"languageId", "ice"}, {"version", 1}, {"text", text(file)}};
+            JsonObject document{{"uri", uri(file)}, {"languageId", "ice"}, {"version", 1}, {"text", unsavedText}};
             notify("textDocument/didOpen", JsonObject{{"textDocument", document}});
+        }
+
+        // Returns the text that formatting @p file replaces the document with, or an empty string if it changes
+        // nothing.
+        string format(const string& file)
+        {
+            JsonValue response =
+                request("textDocument/formatting", JsonObject{{"textDocument", JsonObject{{"uri", uri(file)}}}});
+            const JsonArray& edits = response["result"].asArray();
+            return edits.empty() ? "" : edits[0]["newText"].asString();
         }
 
         // Returns the first line of the hover on @p word in the line of @p file that holds @p lineText, such as
@@ -116,6 +107,29 @@ namespace
             return diagnostics;
         }
 
+    private:
+        // Sends a request and returns the server's response.
+        JsonValue request(const string& method, const JsonValue& params)
+        {
+            int id = ++_lastId;
+            _server.handle(JsonValue{JsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}}}
+                               .serialize());
+            for (const auto& message : _received)
+            {
+                if (message["method"].isNull() && message["id"].asInt() == id)
+                {
+                    return message;
+                }
+            }
+            return nullptr;
+        }
+
+        void notify(const string& method, const JsonValue& params)
+        {
+            _server.handle(
+                JsonValue{JsonObject{{"jsonrpc", "2.0"}, {"method", method}, {"params", params}}}.serialize());
+        }
+
         [[nodiscard]] string uri(const string& file) const
         {
             string path = (_folder / file).lexically_normal().generic_string();
@@ -123,7 +137,6 @@ namespace
             return (path.starts_with('/') ? "file://" : "file:///") + path;
         }
 
-    private:
         [[nodiscard]] string text(const string& file) const
         {
             ifstream in{_folder / file, ios::binary};
@@ -157,99 +170,116 @@ namespace
         int _lastId{0};
     };
 
-    void testDiagnostics(Client& client)
+    void validFileHasNoDiagnostics(const filesystem::path& folder)
     {
-        client.initialize();
+        Client client{folder};
+
         client.open("Names.ice");
+
         check(client.diagnostics("Names.ice").empty(), "a valid file has no diagnostics");
+    }
+
+    void syntaxErrorIsReportedOnItsLine(const filesystem::path& folder)
+    {
+        Client client{folder};
 
         client.open("Broken.ice");
+
         JsonArray diagnostics = client.diagnostics("Broken.ice");
         check(diagnostics.size() == 1, "a file with one syntax error has one diagnostic");
         check(diagnostics[0]["range"]["start"]["line"].asInt() == 4, "the diagnostic is on the line of the error");
         check(diagnostics[0]["severity"].asInt() == 1, "the diagnostic is an error");
     }
 
-    void testNames(Client& client)
+    void nameIsLookedUpInTheScopeAroundIt(const filesystem::path& folder)
     {
-        client.initialize();
+        Client client{folder};
         client.open("Names.ice");
 
-        // A name is looked up in the scope around it, then in each enclosing scope.
         checkEqual(client.hover("Names.ice", "sequence<Item> Items", "Item"), "struct ::B::Item");
+        checkEqual(client.definition("Names.ice", "sequence<Item> Items", "Item"), "Names.ice:10");
+    }
+
+    void scopedNameIsLookedUpFromItsFirstScope(const filesystem::path& folder)
+    {
+        Client client{folder};
+        client.open("Names.ice");
+
         checkEqual(client.hover("Names.ice", "sequence<A::Item>", "Item"), "struct ::A::Item");
         checkEqual(client.hover("Names.ice", "sequence<A::Item>", "A"), "module ::A");
-        checkEqual(client.definition("Names.ice", "sequence<Item> Items", "Item"), "Names.ice:10");
+    }
 
-        // Operations can share a parameter name.
+    void parameterIsTheOneOfItsOperation(const filesystem::path& folder)
+    {
+        Client client{folder};
+        client.open("Names.ice");
+
         checkEqual(client.hover("Names.ice", "put(Item item)", "item"), "parameter ::B::Store::put::item");
         checkEqual(client.hover("Names.ice", "remove(string item)", "item"), "parameter ::B::Store::remove::item");
+    }
 
-        // An enumerator can be named without its enumeration.
+    void enumeratorIsFoundWithoutItsEnumeration(const filesystem::path& folder)
+    {
+        Client client{folder};
+        client.open("Names.ice");
+
         checkEqual(client.definition("Names.ice", "const Color favorite = Red;", "Red"), "Names.ice:20");
-        checkEqual(client.hover("Names.ice", "other = B::Blue", "Blue"), "enumerator ::B::Color::Blue");
         checkEqual(client.hover("Names.ice", "preferred = Red", "Red"), "enumerator ::C::Color::Red");
+        checkEqual(client.hover("Names.ice", "other = B::Blue", "Blue"), "enumerator ::B::Color::Blue");
+    }
 
-        // A forward declaration stands in for an interface that nothing defines.
+    void forwardDeclarationStandsInForItsDefinition(const filesystem::path& folder)
+    {
+        Client client{folder};
+        client.open("Names.ice");
+
         checkEqual(client.hover("Names.ice", "Target* get()", "Target"), "interface ::Outer::Inner::Target");
     }
 
-    void testIndex(Client& client)
+    void definitionIsFoundInAFileThatIsNotIncluded(const filesystem::path& folder)
     {
-        client.initialize();
+        Client client{folder};
         client.open("Client.ice");
 
         // Client.ice declares Registry and doesn't include the file that defines it.
         checkEqual(client.definition("Client.ice", "Registry* registry()", "Registry"), "Registry.ice:5");
     }
 
-    void testFormatting(Client& client)
+    void formattingWorksOnTheTextInTheEditor(const filesystem::path& folder)
     {
-        client.initialize();
-        JsonObject document{{"uri", client.uri("Unsaved.ice")}, {"languageId", "ice"}, {"version", 1}};
-        document["text"] = "module M {\nstruct S { int x; }\n}\n";
-        client.notify("textDocument/didOpen", JsonObject{{"textDocument", document}});
+        Client client{folder};
+        client.open("Unsaved.ice", "module M {\nstruct S { int x; }\n}\n");
 
-        JsonValue response = client.request(
-            "textDocument/formatting",
-            JsonObject{{"textDocument", JsonObject{{"uri", client.uri("Unsaved.ice")}}}});
-        const JsonArray& edits = response["result"].asArray();
-        check(edits.size() == 1, "formatting replaces the document with one edit");
-        checkEqual(edits[0]["newText"].asString(), "module M\n{\n    struct S { int x; }\n}\n");
+        checkEqual(client.format("Unsaved.ice"), "module M\n{\n    struct S { int x; }\n}\n");
     }
 }
 
 int
 main(int argc, char* argv[])
 {
-    if (argc != 3)
+    if (argc != 2)
     {
-        cerr << "usage: " << argv[0] << " <test> <directory of the test files>" << endl;
+        cerr << "usage: " << argv[0] << " <directory of the test files>" << endl;
         return EXIT_FAILURE;
     }
+    filesystem::path folder = filesystem::absolute(argv[1]);
 
-    string test = argv[1];
-    Client client{argv[2]};
-    if (test == "diagnostics")
+    // A failed check ends the program, so the last name printed is the test that failed.
+    const pair<const char*, void (*)(const filesystem::path&)> tests[] = {
+        {"validFileHasNoDiagnostics", validFileHasNoDiagnostics},
+        {"syntaxErrorIsReportedOnItsLine", syntaxErrorIsReportedOnItsLine},
+        {"nameIsLookedUpInTheScopeAroundIt", nameIsLookedUpInTheScopeAroundIt},
+        {"scopedNameIsLookedUpFromItsFirstScope", scopedNameIsLookedUpFromItsFirstScope},
+        {"parameterIsTheOneOfItsOperation", parameterIsTheOneOfItsOperation},
+        {"enumeratorIsFoundWithoutItsEnumeration", enumeratorIsFoundWithoutItsEnumeration},
+        {"forwardDeclarationStandsInForItsDefinition", forwardDeclarationStandsInForItsDefinition},
+        {"definitionIsFoundInAFileThatIsNotIncluded", definitionIsFoundInAFileThatIsNotIncluded},
+        {"formattingWorksOnTheTextInTheEditor", formattingWorksOnTheTextInTheEditor},
+    };
+    for (const auto& [name, test] : tests)
     {
-        testDiagnostics(client);
-    }
-    else if (test == "names")
-    {
-        testNames(client);
-    }
-    else if (test == "index")
-    {
-        testIndex(client);
-    }
-    else if (test == "formatting")
-    {
-        testFormatting(client);
-    }
-    else
-    {
-        cerr << "unknown test '" << test << "'" << endl;
-        return EXIT_FAILURE;
+        cout << name << endl;
+        test(folder);
     }
     return EXIT_SUCCESS;
 }

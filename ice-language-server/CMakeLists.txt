@@ -83,7 +83,5 @@ endforeach()
 
 enable_testing()
 
-# Each test runs the server against the files in tests.
-foreach(test diagnostics names index formatting)
-    add_test(NAME ${test} COMMAND ice-language-server-test ${test} "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-endforeach()
+# The tests run the server against the files in tests.
+add_test(NAME ice-language-server COMMAND ice-language-server-test "${CMAKE_CURRENT_SOURCE_DIR}/tests")
