@@ -835,7 +835,8 @@ LanguageServer::indexFile(const string& uri)
     {
         return;
     }
-    string_view directories = string_view{uri}.substr(folder->uri.size());
+    string path = uriToPath(uri);
+    string_view directories = string_view{path}.substr(uriToPath(folder->uri).size());
     size_t lastSlash = directories.rfind('/');
     directories = directories.substr(0, lastSlash == string_view::npos ? 0 : lastSlash);
     for (auto directory : views::split(directories, '/'))
@@ -846,7 +847,6 @@ LanguageServer::indexFile(const string& uri)
         }
     }
 
-    string path = uriToPath(uri);
     vector<Diagnostic> diagnostics;
     vector<Definition> definitions = definitionsOf(uri, diagnostics);
 
@@ -1088,16 +1088,22 @@ LanguageServer::findInIndex(const vector<string>& names, const string& documentP
 const LanguageServer::WorkspaceFolder*
 LanguageServer::workspaceFolder(string_view uri) const
 {
+    // Paths are compared, since one path has several URIs: 'file:///c:/a' and 'file:///c%3A/a'.
+    string path = uriToPath(uri);
+
     // Workspace folders can be nested, and the innermost one that holds the file wins.
     const WorkspaceFolder* innermost = nullptr;
+    size_t innermostSize = 0;
     for (const auto& folder : _workspaceFolders)
     {
-        // The URI of a root folder, such as 'file:///', ends with the slash that others need after them.
-        bool holds = uri.starts_with(folder.uri) &&
-                     (folder.uri.ends_with('/') || uri.substr(folder.uri.size()).starts_with('/'));
-        if (holds && (!innermost || folder.uri.size() > innermost->uri.size()))
+        string folderPath = uriToPath(folder.uri);
+        // The path of a root folder, such as '/', ends with the slash that others need after them.
+        bool holds = path.starts_with(folderPath) &&
+                     (folderPath.ends_with('/') || string_view{path}.substr(folderPath.size()).starts_with('/'));
+        if (holds && (!innermost || folderPath.size() > innermostSize))
         {
             innermost = &folder;
+            innermostSize = folderPath.size();
         }
     }
     return innermost;
