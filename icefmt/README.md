@@ -48,6 +48,12 @@ except for an empty `{}` and a definition written on one line that still fits. `
 preprocessor directives, and the blank lines between definitions, at most one in a row. The files in
 [tests/formatted](tests/formatted) show the style in full.
 
+## Installing
+
+Each [release] of `icefmt` has one archive per platform: macOS and Linux on x86_64 and arm64, and Windows on x86_64.
+The archive is named `icefmt-<target>.tar.gz`, or `.zip` for Windows, and holds the `icefmt` executable and its
+license.
+
 ## Building
 
 Building `icefmt` requires CMake 3.24 or later and a C++20 compiler.
@@ -64,3 +70,11 @@ The executable is `icefmt/build/icefmt`, or `icefmt\build\Release\icefmt.exe` wi
 ```
 ctest --test-dir icefmt/build --build-config Release --output-on-failure
 ```
+
+## Releasing
+
+To release `icefmt`, set its version in [CMakeLists.txt](CMakeLists.txt), then push a tag named `icefmt/v<version>`
+for that commit, such as `icefmt/v0.1.0`. The [icefmt workflow](../.github/workflows/icefmt.yml) builds the archives
+and publishes them as a GitHub release.
+
+[release]: https://github.com/zeroc-ice/slice-tools/releases

@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "icefmt/v*"
   pull_request:
     branches:
       - "main"
@@ -64,6 +66,83 @@ jobs:
           name: icefmt_${{ matrix.target }}
           path: ./icefmt/build/${{ matrix.bin }}
           if-no-files-found: error
+
+  # Makes the archives of a release: one per target, with the executable and the license.
+  package-icefmt:
+    needs: build-icefmt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download icefmt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: icefmt_*
+          path: ./artifacts
+
+      - name: Make the archives
+        run: |
+          set -eux
+          mkdir archives
+          for artifact in artifacts/icefmt_*; do
+            target=${artifact#artifacts/icefmt_}
+            cp icefmt/LICENSE "$artifact"
+            case "$target" in
+              *-windows-*)
+                zip --junk-paths "archives/icefmt-$target.zip" "$artifact/icefmt.exe" "$artifact/LICENSE"
+                ;;
+              *)
+                # An artifact doesn't keep the permissions of its files.
+                chmod +x "$artifact/icefmt"
+                tar -czf "archives/icefmt-$target.tar.gz" -C "$artifact" icefmt LICENSE
+                ;;
+            esac
+          done
+
+      - name: Upload the archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: icefmt-archives
+          path: ./archives
+          if-no-files-found: error
+
+  # Publishes the archives as a GitHub release when a tag named icefmt/v<version> is pushed.
+  release-icefmt:
+    if: startsWith(github.ref, 'refs/tags/icefmt/v')
+    needs: package-icefmt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Download the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: icefmt-archives
+          path: ./archives
+
+      - name: Check the tag against the version of icefmt
+        run: |
+          tar -xzf archives/icefmt-x86_64-unknown-linux-gnu.tar.gz icefmt
+          version=$(./icefmt --version)
+          if [ "icefmt/v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match the version of icefmt, $version"
+            exit 1
+          fi
+
+      # With files to upload, gh creates a draft, uploads them, and then publishes the release, so the release is
+      # complete when release immutability locks it.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" archives/*
+          --verify-tag --title "icefmt ${GITHUB_REF_NAME#icefmt/v}" --notes ""
 
   clang:
     runs-on: macos-26
